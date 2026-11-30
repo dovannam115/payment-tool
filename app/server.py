@@ -1032,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
                 target = want if (want == root or want.startswith(root + os.sep)) else None
             if not target or not os.path.exists(target):
                 return self.json({"error": "Chưa có file này"}, 404)
-            try: os.startfile(target)
+            try: open_front(target)
             except Exception as ex: return self.json({"error": str(ex)}, 500)
             return self.json({"ok": True})
         if p == "/api/restart":
@@ -1094,37 +1094,89 @@ def edge_windows():
     return hits
 
 
-def raise_portal(before, wait=8):
-    """Bring the Edge window of the fill / login step in front of the app window, so the user
-    watches the form being filled. Windows only lets the foreground app take focus, so the window
-    is put on top first (always works), then focus is asked for through the foreground thread."""
+def to_front(h):
+    """Put one window in front of the app window. Windows only lets the foreground app take focus, so
+    the window is put on top first (always works), then focus is asked for through the foreground thread."""
     if os.name != "nt": return
     u32 = ctypes.windll.user32
     for f in ("SetWindowPos", "ShowWindow", "IsIconic", "SetForegroundWindow", "BringWindowToTop",
               "GetWindowThreadProcessId"):
         getattr(u32, f).argtypes = None
     u32.GetForegroundWindow.restype = ctypes.c_void_p
+    hw = ctypes.c_void_p(h)
+    try:
+        if u32.IsIconic(hw): u32.ShowWindow(hw, 9)                       # SW_RESTORE
+        flags = 0x0001 | 0x0002 | 0x0040                                 # NOSIZE|NOMOVE|SHOWWINDOW
+        u32.SetWindowPos(hw, ctypes.c_void_p(-1), 0, 0, 0, 0, flags)    # HWND_TOPMOST
+        u32.SetWindowPos(hw, ctypes.c_void_p(-2), 0, 0, 0, 0, flags)    # back to normal
+        fg = u32.GetForegroundWindow()
+        me = ctypes.windll.kernel32.GetCurrentThreadId()
+        other = u32.GetWindowThreadProcessId(ctypes.c_void_p(fg), None) if fg else 0
+        if other and other != me: u32.AttachThreadInput(me, other, True)
+        u32.BringWindowToTop(hw); u32.SetForegroundWindow(hw)
+        if other and other != me: u32.AttachThreadInput(me, other, False)
+    except Exception as ex:
+        log("to_front: %r" % ex)
+
+
+def raise_portal(before, wait=8):
+    """Bring the Edge window of the fill / login step in front of the app window, so the user
+    watches the form being filled."""
+    if os.name != "nt": return
     end = time.time() + wait
     while time.time() < end:
         new = edge_windows() - before
         if new:
-            for h in new:
-                hw = ctypes.c_void_p(h)
-                try:
-                    if u32.IsIconic(hw): u32.ShowWindow(hw, 9)                       # SW_RESTORE
-                    flags = 0x0001 | 0x0002 | 0x0040                                 # NOSIZE|NOMOVE|SHOWWINDOW
-                    u32.SetWindowPos(hw, ctypes.c_void_p(-1), 0, 0, 0, 0, flags)    # HWND_TOPMOST
-                    u32.SetWindowPos(hw, ctypes.c_void_p(-2), 0, 0, 0, 0, flags)    # back to normal
-                    fg = u32.GetForegroundWindow()
-                    me = ctypes.windll.kernel32.GetCurrentThreadId()
-                    other = u32.GetWindowThreadProcessId(ctypes.c_void_p(fg), None) if fg else 0
-                    if other and other != me: u32.AttachThreadInput(me, other, True)
-                    u32.BringWindowToTop(hw); u32.SetForegroundWindow(hw)
-                    if other and other != me: u32.AttachThreadInput(me, other, False)
-                except Exception as ex:
-                    log("raise_portal: %r" % ex)
+            for h in new: to_front(h)
             return
         time.sleep(0.3)
+
+
+def top_windows():
+    """{hwnd: title} of the visible top-level windows a user can switch to (no tool windows, no
+    owned popups), the app's own window left out."""
+    if os.name != "nt": return {}
+    u32 = ctypes.windll.user32
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    u32.GetWindow.restype = ctypes.c_void_p; u32.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    u32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    out = {}
+    def cb(hwnd, _):
+        if not u32.IsWindowVisible(hwnd) or u32.GetWindow(hwnd, 4): return True    # 4 = GW_OWNER
+        if u32.GetWindowLongW(hwnd, -20) & 0x80: return True                      # WS_EX_TOOLWINDOW
+        n = u32.GetWindowTextLengthW(hwnd)
+        if not n: return True
+        buf = ctypes.create_unicode_buffer(n + 1); u32.GetWindowTextW(hwnd, buf, n + 1)
+        if buf.value != NAME: out[hwnd] = buf.value
+        return True
+    u32.EnumWindows(proto(cb), 0)
+    return out
+
+
+def open_front(target, wait=15):
+    """'Thư mục data', 'Mở thư mục', a file name...: open it, then bring its window in front. The server
+    runs in the background, so Windows would leave the new window behind the app (or only blink it on
+    the taskbar) and the user had to click it. New window first; a folder or file that was already open
+    (Explorer / Excel / Edge reuse their window) is found by its name in the window title."""
+    before = set(top_windows())
+    os.startfile(target)
+    if os.name != "nt": return
+    name = os.path.basename(target.rstrip("\\/")).lower()
+    stem = os.path.splitext(name)[0]
+    def run():
+        start = time.time()
+        while time.time() - start < wait:
+            time.sleep(0.3)
+            wins = top_windows()
+            new = [h for h in wins if h not in before]
+            if new:
+                named = [h for h in new if name in wins[h].lower() or stem in wins[h].lower()]
+                to_front((named or new)[-1]); return
+            if time.time() - start > 2.5:
+                old = [h for h, t in wins.items() if t.lower() == name or t.lower() == target.lower()
+                       or (os.path.isfile(target) and name in t.lower())]
+                if old: to_front(old[0]); return
+    threading.Thread(target=run, daemon=True).start()
 
 
 def maximize_window(before, wait=20):
