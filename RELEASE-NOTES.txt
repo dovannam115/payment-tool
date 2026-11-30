@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+2.8 (2026-11-30)
+- Guide: new section for Step 4 Hoàn tất (when to use it, what it does, what happens if it is skipped, how to undo it).
+
 2.7 (2026-11-30)
 - Thư mục data, Kết quả kiểm tra, File đơn, Mở thư mục and file links now bring the opened window to the front, instead of leaving it behind the tool or only blinking on the taskbar. A folder or file that is already open is brought up too.
 
