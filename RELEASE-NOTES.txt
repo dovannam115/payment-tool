@@ -2,8 +2,8 @@ Payment Tool - release notes
 
 2.2 (2026-11-30)
 - Details list: each invoice now has its own Delete button. It removes that invoice's XML, invoice PDF and check result, and the invoice is checked again if it is added back.
-- Details list: approval papers (to trinh) and other loose files are listed under "File khac", each with an Open link and a Delete button.
-- Deleted files go to app\dump	rash like a deleted person, so a wrong delete can be undone.
+- Details list: approval papers (tờ trình) and other loose files are listed under "File khác", each with an Open link and a Delete button.
+- Deleted files go to app\dump\trash like a deleted person, so a wrong delete can be undone.
 
 2.1 (2026-11-30)
 - Internal improvements.
