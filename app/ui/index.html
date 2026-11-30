@@ -393,6 +393,7 @@
         <button class="btn sm gho" onclick="$('lpick').click()">Nạp từ Excel</button>
         <button class="btn sm pri" id="b-lsave" onclick="saveLst()" disabled>Lưu</button>
       </div>
+      <div class="res" id="lnote" style="margin:0 0 10px; line-height:1.55"></div>
       <div class="tablewrap">
       <table class="ptab">
         <thead><tr><th id="lhead">Tên</th><th style="width:60px"></th></tr></thead>
@@ -1381,9 +1382,17 @@ const LKIND = {cust: ["Tên khách hàng", " khách hàng"], prod: ["Tên sản 
 const LSHOW = 300;                                     // 1,700 customers: show a page, the search finds the rest
 let LK = "", LST = [], LST0 = "";
 const lstDirty = () => LK && JSON.stringify(LST) !== LST0;
+// what "Nạp từ Excel" expects, same rules as slip.import_list
+const LNOTE = {
+  cust: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên khách hàng</b> (dòng tiêu đề nằm trong 15 dòng đầu). ' +
+        'Nếu file có cột <b>Mã n.khách TĐ</b> thì chỉ lấy các dòng có mã TN. Danh sách nạp vào thay toàn bộ danh sách đang có.',
+  prod: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên sản phẩm</b> (dòng tiêu đề nằm trong 15 dòng đầu). Danh sách nạp vào thay toàn bộ danh sách đang có.',
+  dept: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên phòng</b> (dòng tiêu đề nằm trong 15 dòng đầu). Danh sách nạp vào thay toàn bộ danh sách đang có.'
+};
 async function loadLst(k){
   LK = k; $("lq").value = ""; $("lmsg").textContent = "";
   $("lhead").textContent = LKIND[k][0];
+  $("lnote").innerHTML = LNOTE[k] || "";
   const r = await api("/api/list?k=" + k);
   if(r.error){ $("lmsg").textContent = r.error; return; }
   LST = r.items.slice(); LST0 = JSON.stringify(LST);

@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+2.6 (2026-11-30)
+- Cấu hình: each list tab now says what Nạp từ Excel needs: an .xlsx file with the column Tên khách hàng / Tên sản phẩm / Tên phòng. For customers, a file with the column Mã n.khách TĐ keeps only the TN rows.
+
 2.5 (2026-11-30)
 - The four lists (people, customers, products, departments) are now under one sidebar item, Cấu hình, with a tab for each. It reopens the tab used last.
 - The guide points to the new place.
