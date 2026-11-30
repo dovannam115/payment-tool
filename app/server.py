@@ -1105,6 +1105,28 @@ def already_running():
         s.close()
 
 
+def locked_update(every=600):
+    """A locked PC cannot reach the Update tab, so it takes a newer version by itself. An open window
+    is restarted on the new version; with no window the server just closes (next start is new)."""
+    A.READY.wait(30)
+    time.sleep(5)
+    while True:
+        try:
+            if not A.STATE["ok"] and not RUN.busy:
+                cur = version()
+                u = update_check()
+                if u.get("available") and RUN.start(job_update("github")):
+                    while RUN.busy: time.sleep(1)
+                    if cmp_ver(version(), cur) > 0:
+                        log("locked PC updated %s -> %s" % (cur, version()))
+                        if time.time() - LAST_PING[0] < 60: restart()
+                        else: SHUTDOWN and SHUTDOWN[0]()
+                        return
+        except Exception as ex:
+            log("locked update failed: %s" % ex)
+        time.sleep(every)
+
+
 def watchdog():
     """No page talking to us for 2 minutes and nothing running -> close the server."""
     while True:
@@ -1140,6 +1162,7 @@ def main():
     A.start("Payment Tool", version())
     threading.Thread(target=rename_old_shortcut, daemon=True).start()
     threading.Thread(target=lambda: (time.sleep(1.5), update_check()), daemon=True).start()
+    threading.Thread(target=locked_update, daemon=True).start()
     open_ui()
     try: srv.serve_forever()
     except KeyboardInterrupt: pass

@@ -3,6 +3,8 @@
 #   enforce false -> everybody runs, each start is only reported (machine, Windows user, version)
 #   enforce true  -> only machines whose hash is in "allowed" can run a step
 #   "blocked"     -> machines locked either way (one PC can be cut off before the list is enforced)
+#   "lock"        -> text of the lock screen: {"title", "lines": [...], "button", "machine_label", "user_label"}; {contact} {machine} {user}
+#                    are filled in. Missing -> the built-in English text.
 # A copy that cannot reach GitHub uses the newer ("rev") of dump\access_cache.json and app\access.json.
 import os, json, time, base64, socket, ctypes, hashlib, threading, urllib.parse, urllib.request
 
@@ -10,7 +12,7 @@ APP   = os.path.dirname(os.path.abspath(__file__))
 LOCAL = os.path.join(APP, "access.json")
 CACHE = os.path.join(APP, "dump", "access_cache.json")
 SALT  = "pvi-apps|"
-STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": ""}
+STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": "", "lock": {}}
 READY = threading.Event()
 
 
@@ -62,8 +64,9 @@ def _remote():
 
 def _apply(j, source):
     m = machine()
+    lock = j.get("lock")
     STATE.update(machine=m, user=user(), contact=j.get("contact", ""), source=source,
-                 enforce=bool(j.get("enforce")))
+                 enforce=bool(j.get("enforce")), lock=lock if isinstance(lock, dict) else {})
     k = key(m)
     STATE["ok"] = k not in set(j.get("blocked") or []) and (not STATE["enforce"] or k in set(j.get("allowed") or []))
 

@@ -1,5 +1,5 @@
 {
-  "rev": 13,
+  "rev": 14,
   "enforce": false,
   "allowed": [],
   "blocked": [
@@ -7,6 +7,16 @@
     "a23961e48b4f3006db014877e8a4e01c7804481af85f7e0e9c64f572deec211b"
   ],
   "contact": "Nam (namdv1@pvi.com.vn)",
+  "lock": {
+    "title": "Cần kích hoạt",
+    "lines": [
+      "Payment Tool chưa được kích hoạt trên máy này.",
+      "Liên hệ {contact} để kích hoạt, gửi kèm tên máy ở trên."
+    ],
+    "button": "Kiểm tra lại",
+    "machine_label": "Tên máy",
+    "user_label": "Tài khoản"
+  },
   "report": {
     "type": "gform",
     "url": "https://docs.google.com/forms/d/e/1FAIpQLScgeZXVHHXSqc8Ubm49j-bnKp2sinbV5rVm_5G_euHmTRoqPw/formResponse",

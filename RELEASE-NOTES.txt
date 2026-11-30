@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+2.1 (2026-11-30)
+- Internal improvements.
+
 2.0 (2026-11-26)
 - Each person in the batch now has an Add files button, so a forgotten approval paper (to trinh), invoice or check result can be added right on that row.
 - Each person in the batch now has a Delete button. The folder goes to app\dump\trash instead of being erased, so a wrong delete can be undone.
