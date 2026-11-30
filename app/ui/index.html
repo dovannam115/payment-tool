@@ -108,9 +108,13 @@
   .detail td{background:var(--elev); color:var(--muted); font-size:12.5px; padding:4px 10px 10px}
   .lnwrap{overflow-x:auto; padding-bottom:4px}
   .lnwrap::-webkit-scrollbar{height:9px}
-  .lns{min-width:860px}
-  .detail .ln{display:grid; grid-template-columns:260px 64px 80px 92px 110px minmax(300px,1fr);
+  .lns{min-width:920px}
+  .detail .ln{display:grid; grid-template-columns:260px 64px 80px 92px 110px minmax(300px,1fr) 44px;
               gap:12px; align-items:center; padding:1px 0; white-space:nowrap}
+  .detail .ln.f{grid-template-columns:260px minmax(200px,1fr) 44px}
+  .detail .ln.fh{display:block; padding-top:8px; color:var(--fg)}
+  .detail .ln .del{color:var(--bad,#d9534f); justify-self:end}
+  .detail .ln b, .detail .ln.f b{overflow:hidden; text-overflow:ellipsis}
   .detail .ln b{font-weight:600; color:var(--fg)}
   .detail .ln b.open{cursor:pointer; text-decoration:underline; text-decoration-color:var(--line2);
                      text-underline-offset:3px}
@@ -552,6 +556,7 @@ function drawPeople(){
   // one handler for the whole table: data-f opens a file, data-t folds the invoice list,
   // data-folder opens that person's folder
   tb.onclick = (e) => {
+    const r = e.target.closest("[data-rm]");     if(r) return removeFiles(r.dataset.rm, JSON.parse(r.dataset.paths), r.dataset.what);
     const f = e.target.closest("[data-f]");      if(f) return openFile(f.dataset.f);
     const t = e.target.closest("[data-t]");      if(t) return toggle(+t.dataset.t, t.dataset.name);
     const d = e.target.closest("[data-folder]"); if(d) return open_("person", d.dataset.folder);
@@ -607,9 +612,16 @@ function drawPeople(){
           (x.pdf ? '' : ' | thiếu PDF') +
           (x.check ? '' : ' | chưa kiểm tra') +
           (x.problem ? ' | ' + esc(x.problem) : '') + '</span>' +
+        rmBtn(p.name, [x.xml_file, x.pdf_file, x.check_file].filter(Boolean), "hóa đơn " + x.stem,
+              "Xóa hóa đơn này: XML, PDF hóa đơn và kết quả kiểm tra") +
         '</div>'
       ).join("") || '<div class="ln">' + (p.empty ? 'Chưa có file. Kéo file thả vào dòng này hoặc bấm Mở thư mục.'
-                                                    : 'Không có hóa đơn XML, chỉ có tờ trình.') + '</div>') + '</div></div></td>';
+                                                    : 'Không có hóa đơn XML.') + '</div>') +
+      ((p.files || []).length ? '<div class="ln fh">File khác</div>' + p.files.map(f =>
+        '<div class="ln f"><b class="open" title="' + att(f.name) + '" data-f="' + att(f.path) + '">' + esc(f.name) + '</b>' +
+        '<span' + (f.kind == "totrinh" ? '' : ' class="bad"') + '>' + esc(FILE_KIND[f.kind] || "") + '</span>' +
+        rmBtn(p.name, [f.path], "file " + f.name, "Xóa file này") + '</div>').join("") : '') +
+      '</div></div></td>';
     tb.appendChild(d);
   });
 }
@@ -1237,6 +1249,21 @@ window.addEventListener("drop", async e => {
 });
 let pickInto = null, pickFor = null;   // pickFor: "Thêm file" on a person row
 function pickFiles(dir, gi){ pickInto = gi == null ? null : gi; pickFor = null; $(dir ? "dpick" : "fpick").click(); }
+// what each "File khác" line is (layout.scan_full sorts every PDF that is not an invoice of an XML)
+const FILE_KIND = {totrinh: "tờ trình nguồn", stray: "giống hóa đơn nhưng không khớp XML nào",
+                   misplaced: "kết quả kiểm tra để sai chỗ", other: "app bỏ qua (không phải XML/PDF)"};
+function rmBtn(name, paths, what, tip){
+  return '<button class="link del" title="' + att(tip) + '" data-rm="' + att(name) + '" data-what="' + att(what) +
+         '" data-paths="' + att(JSON.stringify(paths)) + '">Xóa</button>';
+}
+async function removeFiles(name, paths, what){
+  if(busy){ say("Đang chạy một bước, chờ xong rồi xóa."); return; }
+  if(!confirm("Xóa " + what + " của " + name + "?\n\n" + paths.map(p => p.split("/").slice(1).join("\\")).join("\n") +
+              "\n\nFile được chuyển vào thùng rác của app (app\\dump\\trash), không mất hẳn.")) return;
+  const r = await api("/api/remove-files", {name, paths});
+  if(r.error) say(r.error);
+  lastPeople = ""; load();
+}
 async function removePerson(name){
   if(busy){ say("Đang chạy một bước, chờ xong rồi xóa."); return; }
   if(!confirm("Xóa " + name + " khỏi đợt này?\n\nThư mục của người này được chuyển vào thùng rác của app (app\\dump\\trash), không mất hẳn.")) return;

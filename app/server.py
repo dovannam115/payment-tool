@@ -2,7 +2,7 @@
 # Started by "Payment Tool.bat" with pyembed\pythonw.exe (no console window).
 #   python.exe app\server.py --diag   -> same server with the log in a console (for troubleshooting)
 import os, re, sys, json, time, glob, codecs, shutil, socket, zipfile, ctypes, tempfile, threading, subprocess, webbrowser
-import io, unicodedata
+import io, csv, unicodedata
 import urllib.request, urllib.error
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -397,13 +397,18 @@ def person_rows():
                            "tong": iv["tong"], "seller": iv["seller"],
                            "pdf": bool(iv["pdf"]), "paired": iv["paired"],
                            "pdf_name": os.path.basename(iv["pdf"]) if iv["pdf"] else "",
-                           "check": done, "problem": prob,
+                           "check": done, "problem": prob, "xml_file": rel(iv["xml"]),
                            "pdf_file": rel(iv["pdf"]), "check_file": rel(check_pdf(iv))})
+        # every other file of the folder, so each can be opened or removed on its own
+        files = [{"path": rel(f), "name": os.path.basename(f), "kind": kind}
+                 for kind, lst in (("totrinh", totrinh), ("stray", sc["stray"]), ("misplaced", sc["misplaced"]))
+                 for f in lst]
+        files += [{"path": rel(os.path.join(DATA, name, f)), "name": f, "kind": "other"} for f in sc["other"]]
         rows.append({"name": name, "invoices": len(invs),
                      "pdf": sum(1 for i in invs if i["pdf"]), "checks": checks,
                      "totrinh": len(totrinh), "checked": bool(logrows),
                      "pending_check": pending, "empty": empty,
-                     "problems": problems, "warnings": sc["warnings"], "detail": detail})
+                     "problems": problems, "warnings": sc["warnings"], "detail": detail, "files": files})
     return rows
 
 
@@ -518,6 +523,55 @@ def remove_person(name):
         return {"error": "Không chuyển được thư mục (có file đang mở?): %s" % ex}
     log("removed %s -> %s" % (name, dest))
     return {"ok": True, "trash": dest}
+
+
+def remove_files(name, paths):
+    """'Xóa' on one invoice or one file in Chi tiết: the files (paths as the page lists them, relative to
+    data\\) go to app\\dump\\trash\\<Họ tên>_<time>\\ keeping their place (check\\...), never deleted.
+    A removed XML also leaves check\\log.csv, so the same invoice added again is checked again."""
+    if name not in people_dirs(): return {"error": "Không thấy thư mục của %s trong đợt này" % name}
+    pdir = os.path.realpath(os.path.join(DATA, name))
+    picked = []
+    for p in paths if isinstance(paths, list) else []:
+        if not p: continue
+        full = os.path.realpath(os.path.join(DATA, str(p)))
+        if not full.startswith(pdir + os.sep) or not os.path.isfile(full):
+            return {"error": "Không thấy file %s trong thư mục của %s" % (p, name)}
+        if full not in picked: picked.append(full)
+    if not picked: return {"error": "Chưa chọn file nào"}
+    dest = os.path.join(TRASH, "%s_%s" % (name, time.strftime("%Y%m%d_%H%M%S")))
+    moved, failed = [], []
+    for full in picked:
+        rp = os.path.relpath(full, pdir)
+        to = os.path.join(dest, rp)
+        try:
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            if os.path.exists(to): to = "%s_%d%s" % (os.path.splitext(to)[0], len(moved), os.path.splitext(to)[1])
+            shutil.move(full, to); moved.append(rp)
+        except Exception as ex:
+            failed.append("%s (%s)" % (os.path.basename(full), ex))
+    gone = {os.path.basename(r) for r in moved if os.sep not in r and r.lower().endswith(".xml")}
+    if gone: drop_check_rows(name, gone)
+    log("removed %s: %s -> %s" % (name, ", ".join(moved), dest))
+    if failed: return {"error": "Không chuyển được (file đang mở?): " + "; ".join(failed), "moved": moved}
+    return {"ok": True, "moved": moved, "trash": dest}
+
+
+def drop_check_rows(name, xml_names):
+    """Take these XML files out of data\\<Họ tên>\\check\\log.csv (written by check_invoices.py)."""
+    f = os.path.join(DATA, name, "check", "log.csv")
+    if not os.path.exists(f): return
+    try:
+        with open(f, encoding="utf-8-sig", newline="") as fh:
+            rd = csv.DictReader(fh); cols = rd.fieldnames or []; rows = list(rd)
+        keep = [r for r in rows if r.get("File") not in xml_names]
+        if len(keep) == len(rows) or not cols: return
+        tmp = f + ".tmp"
+        with open(tmp, "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=cols); w.writeheader(); w.writerows(keep)
+        os.replace(tmp, f)
+    except Exception as ex:
+        log("check log %s: %r" % (name, ex))
 
 
 def make_dirs(raw_names):
@@ -912,6 +966,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/remove":
             if RUN.busy: return self.json({"error": "Đang chạy một bước, chờ xong rồi xóa"}, 409)
             r = remove_person(d.get("name") or "")
+            return self.json(r, 400 if r.get("error") else 200)
+        if p == "/api/remove-files":
+            if RUN.busy: return self.json({"error": "Đang chạy một bước, chờ xong rồi xóa"}, 409)
+            r = remove_files(d.get("name") or "", d.get("paths"))
             return self.json(r, 400 if r.get("error") else 200)
         if p == "/api/tidy":
             notes = []
