@@ -54,6 +54,12 @@
 
   /* main */
   main{flex:1; min-width:0; display:flex; flex-direction:column}
+  /* new version on GitHub: a line runs across the top, click = Cập nhật (same as the other desktop apps) */
+  .updbar{display:none; overflow:hidden; white-space:nowrap; cursor:pointer; background:linear-gradient(90deg,var(--ember),var(--ember-lit)); color:#fff}
+  .updbar.show{display:block}
+  .updbar span{display:inline-block; padding:8px 0 8px 100%; font-weight:650; font-size:13px; letter-spacing:.2px; animation:marq 30s linear infinite}
+  .updbar:hover span{animation-play-state:paused}
+  @keyframes marq{from{transform:translateX(0)} to{transform:translateX(-100%)}}
   header{
     display:flex; align-items:center; gap:10px 8px; flex-wrap:wrap; padding:16px 22px 12px;
     border-bottom:1px solid var(--line);
@@ -255,6 +261,7 @@
 </aside>
 
 <main>
+  <div class="updbar" id="updbar"></div>
   <header>
     <h1 id="title">Nhập đơn đề nghị thanh toán</h1>
     <div class="sp"></div>
@@ -673,6 +680,7 @@ async function load(){
   if(now !== lastPeople){ lastPeople = now; drawPeople(); }
   drawAcc(s.accounts);
   if(s.update && s.update.available) $("updDot").classList.add("show");
+  drawUpdBar(s.update);
   if(s.busy && !polling) startPoll(s.job ? s.job.label : "Đang chạy");
   setBusy(s.busy);
 }
@@ -1409,7 +1417,34 @@ async function checkUpd(force){
   const u = await api("/api/update/check");
   ST.update = u; showUpd(u);
 }
+const UPD_LINES = [
+  "Có bản mới rồi ní, cập nhật đi cho mượt!!!",
+  "Bản mới ra lò còn nóng, cập nhật phát cho đỡ lag nào!!!",
+  "Ê ní, có hàng mới nè, bấm Cập nhật liền tay đi!!!",
+  "Tool vừa thay áo mới, lên đời cho đẹp nào!!!",
+  "Phiên bản mới gọi tên bạn rồi đó, cập nhật thôi!!!",
+  "Xài bản cũ hoài sao đành, có bản mới kìa kìa!!!",
+  "Bản mới toanh, lẹ tay kẻo lỡ chuyện hay!!!",
+  "Lên đời đi ní, bản mới đang đứng chờ trước cửa!!!",
+  "Có đồ mới ngon lành, cập nhật cho chạy vù vù!!!",
+  "Bản mới về rồi, bấm cái cho mượt như nhung nhé!!!"
+];
+function updLine(v){
+  let h = 0; for(const c of String(v || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return UPD_LINES[h % UPD_LINES.length];
+}
+function drawUpdBar(u){
+  const el = $("updbar"); if(!el) return;
+  const on = !!(u && u.available);
+  el.className = "updbar" + (on ? " show" : "");
+  if(!on){ el.innerHTML = ""; return; }
+  const line = updLine(u.latest) + "  ·  bấm để cập nhật v" + (u.latest || "");
+  const html = '<span>' + esc(line) + "  ·  " + esc(line) + '</span>';
+  if(el.innerHTML !== html) el.innerHTML = html;   // same text -> keep the running animation
+  el.onclick = () => go("upd");
+}
 function showUpd(u){
+  drawUpdBar(u);
   if(!u) return;
   $("curVer").textContent = "v" + (u.current || ST.version || "?");
   $("b-upd").classList.add("hide");
@@ -1441,6 +1476,8 @@ async function quit(){
 setInterval(() => { api("/api/ping", {}); }, 3000);
 setInterval(() => { if(!busy) load(); }, 6000);
 load();
+setTimeout(() => checkUpd(true), 2500);                  // fresh check on open, so the update line shows on its own
+setInterval(() => checkUpd(true), 15 * 60 * 1000);       // and notice a new release while the window stays open
 </script>
 </body>
 </html>
