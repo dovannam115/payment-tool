@@ -1,11 +1,8 @@
 {
-  "rev": 14,
+  "rev": 15,
   "enforce": false,
   "allowed": [],
-  "blocked": [
-    "ebdd55eb6c6b3fba3d3ead18f18ed39db7752846d1bd39ac56be41040ee33e9f",
-    "a23961e48b4f3006db014877e8a4e01c7804481af85f7e0e9c64f572deec211b"
-  ],
+  "blocked": [],
   "contact": "Nam (namdv1@pvi.com.vn)",
   "lock": {
     "title": "Cần kích hoạt",
