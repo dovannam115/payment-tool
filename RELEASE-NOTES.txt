@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+2.3 (2026-11-30)
+- Step 2 has a new request type box: Thanh toán or Hoàn ứng. The choice is remembered on this PC.
+- Hoàn ứng fills Hình thức thanh toán = Thanh toán công nợ and leaves the bank fields empty. Thanh toán works as before (Chuyển khoản, Nội địa, bank from people.xlsx).
+
 2.2 (2026-11-30)
 - Details list: each invoice now has its own Delete button. It removes that invoice's XML, invoice PDF and check result, and the invoice is checked again if it is added back.
 - Details list: approval papers (tờ trình) and other loose files are listed under "File khác", each with an Open link and a Delete button.

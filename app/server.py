@@ -222,10 +222,15 @@ def portal_env():
             "TB_UNITS_FILE": os.path.join(DUMP, "units.json")}
 
 
-def step_fill(names):
+KINDS = {"thanh_toan": "Thanh toán", "hoan_ung": "Hoàn ứng"}
+
+def step_fill(names, kind="thanh_toan"):
+    """kind = "Loại đơn" picked on Bước 2. Hoàn ứng -> Hình thức thanh toán = Thanh toán công nợ."""
     env = portal_env()
     if names: env["TB_ONLY"] = ";".join(names)
-    return [(PY + ["-u", os.path.join(APP, "build_input.py")], {}),
+    hu = kind == "hoan_ung"
+    if hu: env["TB_KIND"] = "hoan_ung"
+    return [(PY + ["-u", os.path.join(APP, "build_input.py")] + (["--hoan-ung"] if hu else []), {}),
             (PY + ["-u", os.path.join(APP, "don_to_json.py")], {}),
             ([NODE, os.path.join(APP, "fill_don.js")], env)]
 
@@ -985,7 +990,10 @@ class Handler(BaseHTTPRequestHandler):
             if action == "check":
                 job = Job(action, step_check(names, bool(d.get("redo")), d.get("tax", True) is not False), "Kiểm tra hóa đơn")
             elif action == "fill":
-                job = Job(action, step_fill(names), "Điền đơn lên cổng")
+                kind = d.get("kind") if d.get("kind") in KINDS else "thanh_toan"
+                job = Job(action, step_fill(names, kind), "Điền đơn lên cổng")
+                job.put("Request type: %s%s" % (KINDS[kind],
+                        " (Hình thức thanh toán: Thanh toán công nợ)" if kind == "hoan_ung" else ""))
             elif action == "archive":
                 if not names: return self.json({"error": "no names"}, 400)
                 job = Job(action, step_archive(names), "Hoàn tất")

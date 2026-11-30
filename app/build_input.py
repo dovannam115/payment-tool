@@ -32,6 +32,9 @@ def load_people():
 
 def rel(p): return os.path.relpath(p, DATA) if p else ""
 
+# --hoan-ung (Bước 2 "Loại đơn" = Hoàn ứng): Hình thức thanh toán = Thanh toán công nợ instead of Chuyển khoản
+HOAN_UNG = "--hoan-ung" in sys.argv
+
 def main():
     out_xlsx=os.path.join(DATA,"Request_Input.xlsx")
     scans={p:scan_full(p) for p in people_dirs()}
@@ -72,11 +75,17 @@ def main():
         # Co SO TK trong people.xlsx -> dien san thu huong + bank (full auto).
         # Chua co -> de trong -> Tool B nhac bam "Chon Nguoi Thu Huong" tren cong (bank tu nhay).
         thu_huong = person if has_bank else ""
+        if HOAN_UNG:
+            # Hoàn ứng: Hình thức = Thanh toán công nợ, no bank transfer -> bank columns stay empty
+            hinh_thuc, loai_ck, ngan_hang, so_tk = "Thanh toán công nợ", "", "", ""
+        else:
+            hinh_thuc, loai_ck = "Chuyển khoản", "Nội địa"
         ws.append([today, person, "Kế toán Đơn vị thành viên","", dien, "", "Ăn uống",
-                   "Chuyển khoản","Nội địa", ngan_hang, so_tk, "VND", thu_huong, "", xmls, pdfs, totrinh_s, checks])
+                   hinh_thuc, loai_ck, ngan_hang, so_tk, "VND", thu_huong, "", xmls, pdfs, totrinh_s, checks])
         label=person or "(all)"
         print(f"  {label}: {len(invs)} invoice(s)"
-              + (" | bank auto (people.xlsx)" if has_bank else " | pick beneficiary on portal")
+              + (" | Hoàn ứng: Thanh toán công nợ" if HOAN_UNG
+                 else " | bank auto (people.xlsx)" if has_bank else " | pick beneficiary on portal")
               + (f" | to trinh: {', '.join(os.path.basename(t) for t in tt)}" if tt else " | NO to trinh PDF")
               + (f" | MISSING check: {miss_c}" if miss_c else "")
               + (f" | MISSING pdf: {miss_p}" if miss_p else ""))
@@ -109,7 +118,7 @@ def main():
      ["Dien_Giai","Đã sinh 'Thanh toán chi phí giao dịch khách hàng Tháng MM/YYYY-Tên' (tháng hiện tại). Sửa nếu cần."],
      ["Ten_Hang_Hoa","Tên hàng hóa ghi vào mọi dòng trong danh sách hóa đơn (nút Sửa). Mặc định 'Ăn uống'."],
      ["Nhom_Ke_Toan / Ma_Tien_Te","Đã điền mặc định (Kế toán Đơn vị thành viên / VND)."],
-     ["Hinh_Thuc_Thanh_Toan","Mặc định Chuyển khoản. Đổi sang Tiền mặt nếu trả tiền mặt."],
+     ["Hinh_Thuc_Thanh_Toan","Loại đơn Thanh toán: Chuyển khoản. Loại đơn Hoàn ứng: Thanh toán công nợ (chọn ở Bước 2)."],
      ["Loai_Chuyen_Khoan","Nội địa | Quốc tế (chỉ khi Chuyển khoản)."],
      ["Ngan_Hang / So_Tai_Khoan","Tự lấy từ people.xlsx theo tên. Trống = người này chưa có trong people.xlsx."],
      ["XML_HoaDon / HoaDon_PDF / Check_PDF","Tool tự ghép theo mã hóa đơn. Trống = thiếu file (xem log). Check_PDF = MỌI file PDF trong thư mục check (tên gì cũng được). FILE ĐÍNH KÈM chính = tờ trình + Check_PDF; HoaDon_PDF đính vào nút Sửa từng dòng hóa đơn."],

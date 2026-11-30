@@ -278,6 +278,12 @@
       <div class="card step">
         <div><div class="no">Bước 2</div><h2>Điền đơn lên cổng</h2></div>
         <div class="accrow">
+          <select class="inp" id="kind" title="Loại đơn. Hoàn ứng: Hình thức thanh toán = Thanh toán công nợ" onchange="saveKind()">
+            <option value="thanh_toan">Thanh toán</option>
+            <option value="hoan_ung">Hoàn ứng</option>
+          </select>
+        </div>
+        <div class="accrow">
           <select class="inp" id="acc" title="Tài khoản đăng nhập cổng" onchange="useAcc(this.value)"></select>
           <button class="btn gho sm" id="b-acc" onclick="openAcc()">Tài khoản</button>
         </div>
@@ -698,13 +704,16 @@ async function run(action, extra){
         warn.map(p => p.name + ":\n  - " + p.warnings.join("\n  - ")).join("\n\n") +
         "\n\nVẫn điền đơn?")) return;
   }
-  const body = Object.assign({action, names, redo: $("redo").checked, tax: $("tax").checked}, extra || {});
+  const body = Object.assign({action, names, redo: $("redo").checked, tax: $("tax").checked, kind: $("kind").value}, extra || {});
   $("out").textContent = "";
   since = 0;
   const r = await api("/api/run", body);
   if(r.error){ say("Không chạy được: " + r.error); return; }
   startPoll(LABELS[action] || action);
 }
+// "Loại đơn" on Bước 2 is remembered on this PC (Thanh toán when nothing is saved)
+function saveKind(){ try{ localStorage.setItem("pt_kind", $("kind").value); }catch(e){} }
+(function(){ try{ const k = localStorage.getItem("pt_kind"); if(k === "hoan_ung" || k === "thanh_toan") $("kind").value = k; }catch(e){} })();
 function runZip(){
   const z = $("zipPath").value.trim();
   if(!z){ say("Dán đường dẫn file zip trước."); return; }

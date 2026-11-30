@@ -261,6 +261,12 @@ const SELECT_IDS = { "Nguoi_De_Nghi":"ma_cbcnv", "Nhom_Ke_Toan":"loai_cphi",
                      "Ma_Tien_Te":"ma_tte", "Loai_Chuyen_Khoan":"hthuc_ckhoan" };
 
 const AUTO = !!process.env.TB_AUTO;   // TB_AUTO=1 -> headless, no prompts, write report (for testing)
+// TB_KIND=hoan_ung (Bước 2 "Loại đơn" = Hoàn ứng): Hình thức = Thanh toán công nợ, no bank fields;
+// a text field that is not on that form is skipped instead of waiting 5s and failing
+const HOAN_UNG = process.env.TB_KIND === "hoan_ung";
+async function onForm(page, id){
+  return page.locator("#"+id).first().waitFor({state:"visible", timeout:1500}).then(()=>true).catch(()=>false);
+}
 
 function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
   return (f.Nguoi_De_Nghi||f.Nguoi_Thu_Huong||"(no name)")+` - ${n} invoice(s)`+(f.Dien_Giai?` - ${f.Dien_Giai}`:""); }
@@ -325,7 +331,7 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     for(const [col,id] of Object.entries(SELECT_IDS))
       if(col in F) rep.push(await T(id, ()=>setSelect(page,id,F[col])));
     for(const [col,id] of Object.entries(TEXT_IDS))
-      if(col in F) rep.push(await T(id, ()=>setText(page,id,F[col])));
+      if(col in F) rep.push(await T(id, async ()=>(HOAN_UNG && !(await onForm(page,id))) ? "skip (not on form)" : setText(page,id,F[col])));
     if(d.invoices && d.invoices.length) rep.push(await T("import XML", ()=>importXml(page,d.invoices)));
     const noneOk = (d.invoices||[]).length>0 && (d.invoices||[]).every(iv=>iv.skipped);
     if(noneOk){
@@ -350,7 +356,7 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     await page.screenshot({path:shot,fullPage:true}).catch(()=>{});
     console.log("  Screenshot: "+shot);
     console.log("  "+await dumpTable(page));
-    const noBank = !(F.Nguoi_Thu_Huong || F.So_Tai_Khoan);
+    const noBank = !HOAN_UNG && !(F.Nguoi_Thu_Huong || F.So_Tai_Khoan);
     if(!AUTO){
       if(noBank) console.log("  >> Click 'Chon Nguoi Thu Huong' on the form -> bank + account auto-fill.");
       console.log("  >> CHECK in Edge. Fill any missing field, then click Save yourself. The tool does NOT save.");
