@@ -67,6 +67,11 @@
   header h1{font-size:17px; margin:0; font-weight:650; white-space:nowrap}
   header .sp{flex:1}
   .wrap{flex:1; overflow:auto; padding:18px 22px 24px; display:flex; flex-direction:column; gap:14px}
+  .cfgtabs{display:flex; gap:2px; padding:0 18px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+  .cfgtabs button{background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted);
+                  padding:10px 12px 9px; font:inherit; font-size:13.5px; cursor:pointer}
+  .cfgtabs button:hover{color:var(--fg)}
+  .cfgtabs button.on{color:var(--fg); border-bottom-color:var(--ember)}
 
   /* buttons */
   button{font:inherit; cursor:pointer; white-space:nowrap;
@@ -245,10 +250,7 @@
   <div class="brand"><img id="logo" alt=""><div><b>Payment Tool</b></div></div>
   <nav>
     <button id="nav-work" class="on" onclick="go('work')">Nhập đơn</button>
-    <button id="nav-ppl" onclick="go('ppl')">Danh sách người</button>
-    <button id="nav-cust" onclick="go('cust')">Danh sách khách hàng</button>
-    <button id="nav-prod" onclick="go('prod')">Danh sách sản phẩm</button>
-    <button id="nav-dept" onclick="go('dept')">Danh sách phòng</button>
+    <button id="nav-cfg" onclick="go(CFG_LAST)">Cấu hình</button>
     <button id="nav-guide" onclick="go('guide')">Hướng dẫn</button>
     <button id="nav-upd" onclick="go('upd')">Cập nhật<span class="dot" id="updDot"></span></button>
   </nav>
@@ -270,6 +272,13 @@
     <button class="btn sm" onclick="open_('checklog')">Kết quả kiểm tra</button>
     <button class="btn sm" onclick="open_('input')">File đơn</button>
   </header>
+  <!-- Cấu hình: the four lists, one tab each -->
+  <div class="cfgtabs hide" id="cfgTabs">
+    <button data-k="ppl" onclick="go('ppl')">Người</button>
+    <button data-k="cust" onclick="go('cust')">Khách hàng</button>
+    <button data-k="prod" onclick="go('prod')">Sản phẩm</button>
+    <button data-k="dept" onclick="go('dept')">Phòng</button>
+  </div>
 
   <!-- ============ work ============ -->
   <div class="wrap" id="v-work">
@@ -530,16 +539,23 @@ function gone(msg){
 /* ---------- views ---------- */
 const TITLES = {work:"Nhập đơn đề nghị thanh toán", ppl:"Danh sách người", cust:"Danh sách khách hàng", prod:"Danh sách sản phẩm", dept:"Danh sách phòng", guide:"Hướng dẫn vận hành", upd:"Cập nhật tool"};
 let VIEW = "work";
+// the four lists live under one sidebar item "Cấu hình"; it reopens the tab used last
+const CFG_VIEWS = ["ppl", "cust", "prod", "dept"];
+let CFG_LAST = "ppl";
 function go(v){
   if(VIEW === "ppl" && v !== "ppl" && pplDirty() && !confirm("Danh sách người chưa lưu. Bỏ thay đổi?")) return;
   if(v !== VIEW && lstDirty() && !confirm("Danh sách chưa lưu. Bỏ thay đổi?")) return;
   VIEW = v;
-  for(const k of ["work","ppl","cust","prod","dept","guide","upd"]) $("nav-"+k).classList.toggle("on", k === v);
+  const cfg = CFG_VIEWS.includes(v);
+  if(cfg) CFG_LAST = v;
+  for(const k of ["work","cfg","guide","upd"]) $("nav-"+k).classList.toggle("on", k === (cfg ? "cfg" : v));
+  $("cfgTabs").classList.toggle("hide", !cfg);
+  document.querySelectorAll("#cfgTabs button").forEach(b => b.classList.toggle("on", b.dataset.k === v));
   for(const k of ["work","ppl","lst","guide","upd"]) $("v-"+k).classList.toggle("hide", k !== (LKIND[v] ? "lst" : v));
   LK = "";
   if(v === "ppl") loadPpl();
   if(LKIND[v]) loadLst(v);
-  $("title").textContent = TITLES[v];
+  $("title").textContent = cfg ? "Cấu hình" : TITLES[v];
   // an iframe with an empty src reports the page URL, so track it with a flag instead
   if(v === "guide") $("gframe").src = "/guide";
   if(v === "upd") checkUpd(false);
