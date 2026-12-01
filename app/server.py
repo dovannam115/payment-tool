@@ -127,6 +127,20 @@ class Job:
             if self.before is not None:
                 threading.Thread(target=raise_portal, args=(self.before,), daemon=True).start()
             return
+        if text.startswith("[[USER]]"):           # the portal login of this account (login.js checkLogin)
+            user = text[8:].strip()
+            if user and getattr(self, "acc", ""):
+                try: users_learn(self.acc, user)
+                except Exception as ex: log("portal user: %r" % ex)
+            if user: self.put("Logged in to the portal as " + user)
+            return
+        if text.startswith("[[EMAIL]]"):          # the email this account picks on the Microsoft list ("-" = forget)
+            email = text[9:].strip()
+            if getattr(self, "acc", ""):
+                try: users_learn(self.acc, "" if email == "-" else email, key="email")
+                except Exception as ex: log("portal email: %r" % ex)
+            if email and email != "-": self.put("Saved the email of this account: " + email)
+            return
         if text.startswith("[[ASK]]"):
             self.ask = text[7:].strip(); self.state = "waiting"
         elif text.startswith("[[LOGIN]]"):
@@ -223,7 +237,40 @@ def portal_env():
     # every account but the first: its Edge profile is kept off the Windows account (Edge would sign it in
     # and the portal would log in as that person), see login.js TB_SOLO
     if a["id"] != "default": env["TB_SOLO"] = "1"
+    # the portal logins of the OTHER accounts: logging in as one of them = the wrong person, login.js stops
+    users = users_read()
+    others = {users[i] for i in [x["id"] for x in acc_read()["list"]] if i != a["id"] and users.get(i)}
+    env["TB_OTHER_USERS"] = ";".join(sorted(others))
+    # the email this account picked on the Microsoft list last time: login.js clicks it again
+    env["TB_EMAIL"] = users_read("email").get(a["id"], "")
     return env
+
+
+# what each account logged in as, learned from login.js. Its own file, accounts.json is rebuilt from known
+# fields on every read: portal_users.json = portal user name (USERNAME_KEY, e.g. TUYENNLK_DIG),
+# portal_emails.json = the email picked on Microsoft's list (e.g. tuyennlk@pvi.com.vn).
+USERSFILE = os.path.join(DUMP, "portal_users.json")
+EMAILFILE = os.path.join(DUMP, "portal_emails.json")
+
+
+def users_read(key="user"):
+    try:
+        with open(EMAILFILE if key == "email" else USERSFILE, encoding="utf-8") as f: d = json.load(f)
+        return {str(k): str(v) for k, v in d.items() if v} if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def users_learn(aid, value, key="user"):
+    with ACC_LOCK:
+        d = users_read(key)
+        if d.get(aid, "") == value: return
+        if value: d[aid] = value
+        else: d.pop(aid, None)
+        os.makedirs(DUMP, exist_ok=True)
+        f = EMAILFILE if key == "email" else USERSFILE
+        with open(f + ".tmp", "w", encoding="utf-8") as fh: json.dump(d, fh, indent=1)
+        os.replace(f + ".tmp", f)
 
 
 KINDS = {"thanh_toan": "Thanh toán", "hoan_ung": "Hoàn ứng"}
@@ -1031,7 +1078,9 @@ class Handler(BaseHTTPRequestHandler):
                 job = job_update(d.get("mode") or "github", d.get("zip") or "")
             else:
                 return self.json({"error": "unknown action"}, 400)
-            if action in ("fill", "login"): job.put("Portal account: " + acc_current()["name"])
+            if action in ("fill", "login"):
+                job.acc = acc_current()["id"]
+                job.put("Portal account: " + acc_current()["name"])
             RUN.start(job)
             return self.json({"ok": True})
         if p == "/api/accounts":

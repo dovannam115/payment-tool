@@ -8,19 +8,27 @@ const path = require("path");
 const ROOT    = path.join(__dirname, "..");
 // TB_PROFILE = the Edge profile of the portal account picked in the app (one login per account)
 const PROFILE = process.env.TB_PROFILE || path.join(ROOT, ".edge-profile");
-// TB_SOLO=1 = an account other than the first. On a PVI PC Edge hands the Windows work account to the
-// portal's Microsoft login (signs the profile in to it, and "single sign-on for work sites" in every
-// profile): with one account on Windows the login went straight into that email, a new account never
-// got to type its own. Its profile is opened with both turned off, so Microsoft asks for the email
-// (once: the login then stays in this profile).
-// (A private window was tried first: Edge drops the page right after the Microsoft login there.)
+// TB_SOLO=1 = an account other than the first. Edge signs every new profile in to the Windows account
+// (implicit sign-in) and the portal's Microsoft login then went straight into that email: turned off.
+// Single sign-on (SSO) stays ON: PVI's Conditional Access checks the PC through it; with SSO off
+// (3.0/3.1) Microsoft only showed "Switch Edge profile". So Microsoft lists the work accounts on
+// Windows and the user picks this account's email (added to Windows once: Settings > Accounts >
+// Email & accounts > Add a work or school account). checkLogin() stops a login that lands on the
+// user of another account in the list.
 const SOLO    = process.env.TB_SOLO === "1";
-// the first two keep the Windows account out; the others are Edge's offers after a work login on the web
-// ("sign in to Edge" / a box with only a Switch button, seen on a user PC 01/12/2026): Switch moved the
-// page out of the tool's window, so they are turned off too
-const SOLO_FEATURES = "--disable-features=msImplicitSignin,msAutoToggleAADPrtSSOForNonAADProfile," +
-  "msEnableAADWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableWebSignInCta,msForceSigninSwitchProfile,msMoreProfileSwitch";
-const SOLO_MARK = "pt_sso_off.txt";   // in the profile folder: made with SSO off (older ones may hold a wrong login)
+// Chromium keeps only the LAST --disable-features, so this one repeats playwright-core's own list
+// (node_modules\playwright-core 1.61.1, chromiumSwitches) plus msImplicitSignin: a second switch with
+// only ours turned msForceBrowserSignIn, Translate... back on.
+const PW_DISABLED = ["AvoidUnnecessaryBeforeUnloadCheckSync", "BoundaryEventDispatchTracksNodeRemoval",
+  "DestroyProfileOnBrowserClose", "DialMediaRouteProvider", "GlobalMediaControls", "HttpsUpgrades", "LensOverlay",
+  "MediaRouter", "PaintHolding", "ThirdPartyStoragePartitioning", "Translate", "AutoDeElevate", "RenderDocument",
+  "OptimizationHints", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion"];
+const SOLO_FEATURES = "--disable-features=" + PW_DISABLED.concat(["msImplicitSignin"]).join(",");
+// in the profile folder: made the 3.2 way. Older ones may hold another person's login, SSO turned off
+// (3.0/3.1) or a second Edge profile left by "Switch Edge profile": started again once.
+const SOLO_MARK = "pt_profile_32.txt";
+// TB_OTHER_USERS = the portal users (USERNAME_KEY) the other accounts logged in as, ";" between them
+const OTHER_USERS = (process.env.TB_OTHER_USERS || "").split(";").map((x) => x.trim().toUpperCase()).filter(Boolean);
 // TB_UNIT = the Đơn vị set for that account in the app ("PVI Digital", "PVI Connect"); empty = user picks
 const UNIT    = (process.env.TB_UNIT || "").trim();
 const COMPANY = "PVI Insurance";                       // both units sit under it on the login screen
@@ -124,21 +132,83 @@ async function leaveSession(page) {
   await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
 }
 
+// TB_EMAIL = the email this account picked on the Microsoft list last time (learned, see watchPicks)
+let EMAIL = (process.env.TB_EMAIL || "").trim().toLowerCase();
+const MS_LOGIN = /^https:\/\/login\.microsoftonline\.com\//i;
+const autoPicked = new Set();
+let pickedEmail = "";                            // the email clicked / typed on the Microsoft page this run
+
+// "host/path#route" of a page, for the log: no query string, no hash parameters (codes, tokens)
+function where(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "about:") return "";
+    return u.host + u.pathname.replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}\//i, "/<tenant>/") + (u.hash ? u.hash.split("?")[0] : "");
+  } catch (e) { return ""; }
+}
+
+// Remember which email the user picks (account tile) or types (email box) on Microsoft's sign-in page.
+// Only the email: nothing else on the page is read. Saved for the account once the login checks out.
+let watching = false;
+async function watchPicks(ctx) {
+  if (watching) return;
+  watching = true;
+  await ctx.exposeBinding("__ptPicked", (src, email) => {
+    const e = String(email || "").trim().toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) pickedEmail = e;
+  }).catch(() => {});
+  await ctx.addInitScript(() => {
+    if (location.hostname !== "login.microsoftonline.com") return;
+    document.addEventListener("click", (ev) => {
+      const t = ev.target && ev.target.closest && ev.target.closest("[data-test-id]");
+      const id = t && t.getAttribute("data-test-id");
+      if (id && id.includes("@") && window.__ptPicked) window.__ptPicked(id);
+      const box = document.querySelector("input[name=loginfmt]");
+      if (box && box.value && box.value.includes("@") && window.__ptPicked) window.__ptPicked(box.value);
+    }, true);
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter") return;
+      const box = document.querySelector("input[name=loginfmt]");
+      if (box && box.value && box.value.includes("@") && window.__ptPicked) window.__ptPicked(box.value);
+    }, true);
+  }).catch(() => {});
+  ctx.on("page", (p) => console.log("  (a new Edge window opened)"));
+}
+
 // Wait for the user to log in, then open the form. Returns the page with the form up, or null.
 async function waitForLogin(ctx, page, minutes) {
   const until = Date.now() + minutes * 60000;
-  let streak = 0, picks = 0, lastUrl = "";
+  let streak = 0, picks = 0, lastUrl = "", lastWhere = "", reopened = 0;
+  await watchPicks(ctx);
   while (Date.now() < until) {
     if (page.isClosed()) {                       // SSO can move the user to another window
       const open = ctx.pages().filter((p) => !p.isClosed());
-      if (!open.length) return null;
-      page = open[open.length - 1];
+      if (open.length) page = open[open.length - 1];
+      else {
+        // the login page was closed under us (seen right after picking the email, 01/12/2026): the login
+        // may well be done, so open the form again in a new page instead of giving up (twice at most)
+        if (++reopened > 2) return null;
+        console.log("  The Edge page closed during the login, opening the portal again.");
+        try { page = await ctx.newPage(); } catch (e) { return null; }
+        await page.goto(FORM, { waitUntil: "domcontentloaded" }).catch(() => {});
+      }
     }
     const url = page.url() || "";
+    const at = where(url);                       // short trace of the login steps: host + path, never a query
+    if (at && at !== lastWhere) { console.log("  > " + at); lastWhere = at; }
     // fill the login screen once each time it comes up (at most 3 times, then the user picks)
     if (LOGIN_URL.test(url) && PORTAL.test(url) && url !== lastUrl && picks < 3) {
       picks++;
       console.log("  Login screen: " + (await pickUnit(page)));
+    }
+    // Microsoft "Pick an account": click the email this account used last time (once per page)
+    if (EMAIL && MS_LOGIN.test(url) && url !== lastUrl && !autoPicked.has(url)) {
+      const tile = page.locator(`div[role=button][data-test-id="${EMAIL}"]`).first();
+      if (await tile.isVisible({ timeout: 4000 }).catch(() => false)) {
+        autoPicked.add(url);
+        await tile.click().catch(() => {});
+        console.log("  Picked " + EMAIL + " on the Microsoft list.");
+      }
     }
     lastUrl = url;
     await new Promise((r) => setTimeout(r, 2500));
@@ -154,49 +224,79 @@ async function waitForLogin(ctx, page, minutes) {
   return null;
 }
 
-// Open the create form logged in to the right unit, logging in (or switching unit) when needed.
-// Returns the page with the form up, or null when nobody logged in within `minutes`.
+// The form is up: is the portal really logged in (its form route shows without a login), and as whom?
+// "ok" | "none" (no login: log in) | "other" (the user of another account: stopped, that login dropped).
+async function checkLogin(page) {
+  let info = {};
+  for (let i = 0; i < 8; i++) {
+    info = await page.evaluate(() => ({ user: localStorage.getItem("USERNAME_KEY"), token: !!localStorage.getItem("TOKEN_KEY") }))
+                     .catch(() => ({}));
+    if (info.token) break;
+    await page.waitForTimeout(1000).catch(() => {});
+  }
+  if (!info.token) return "none";
+  const user = String(info.user || "").replace(/^"|"$/g, "").trim().toUpperCase();
+  if (user && OTHER_USERS.includes(user)) {
+    console.log(`  !! Logged in as ${user}: that is the login of another account in the list, not this one.`);
+    console.log("     On the Microsoft list, pick this account's email. Not on the list? Add it to Windows once:");
+    console.log("     Settings > Accounts > Email & accounts > Add a work or school account.");
+    // drop that login everywhere in this profile: the portal token, and the Microsoft / PVI sign-in pages'
+    // own sessions, else the next login goes straight back into the same person
+    await page.context().clearCookies({ domain: /(^|\.)(login\.microsoftonline\.com|microsoftonline\.com|auth\.pvi\.com\.vn)$/ }).catch(() => {});
+    await leaveSession(page);
+    await page.evaluate(() => localStorage.removeItem("TOKEN_KEY")).catch(() => {});   // also when the login screen stayed put
+    if (EMAIL) { console.log("[[EMAIL]] -"); EMAIL = ""; }   // a saved email that led here is forgotten
+    pickedEmail = "";
+    return "other";
+  }
+  if (user) console.log("[[USER]] " + user);
+  if (pickedEmail) { console.log("[[EMAIL]] " + pickedEmail); EMAIL = pickedEmail; pickedEmail = ""; }
+  return "ok";
+}
+
+// Open the create form logged in to the right unit (and as the right person), logging in (or switching
+// unit) when needed. Returns the page with the form up, or null when that did not happen in `minutes`.
 async function ensureForm(ctx, page, minutes) {
   await page.goto(FORM, { waitUntil: "domcontentloaded" }).catch(() => {});
   front();
+  let goLogin = true;
   if (await formLoaded(page, 30000)) {
-    if (await rightUnit(page)) return page;
-    console.log(`[[LOGIN]] Portal is logged in to another unit, switching to ${UNIT}. Finish the login in the Edge window if asked.`);
-    await leaveSession(page);
-  } else {
-    console.log("[[LOGIN]] Portal not logged in. " + (UNIT ? `The tool picks ${UNIT}, ` : "") +
-                "log in in the Edge window, the tool goes on by itself.");
+    if (await rightUnit(page)) {
+      const c = await checkLogin(page);
+      if (c === "ok") return page;
+      if (c === "other") {                             // wrong person logged out: one more login, then checked again
+        console.log("[[LOGIN]] Log in again in the Edge window and pick this account's email, the tool goes on by itself.");
+        goLogin = false;
+      }
+      // "none": the form showed without a login, log in below
+    } else {
+      console.log(`[[LOGIN]] Portal is logged in to another unit, switching to ${UNIT}. Finish the login in the Edge window if asked.`);
+      await leaveSession(page);
+      goLogin = false;
+    }
+  }
+  if (goLogin) {
+    console.log("[[LOGIN]] Portal not logged in. " + (UNIT ? `The tool picks ${UNIT}, ` : "") + "log in in the Edge window" +
+                (SOLO ? " (on the Microsoft list pick this account's email)" : "") + ", the tool goes on by itself.");
     if (!LOGIN_URL.test(page.url() || "")) await page.goto(HOME, { waitUntil: "domcontentloaded" }).catch(() => {});
   }
   await page.bringToFront().catch(() => {});
   front();
-  const p = await waitForLogin(ctx, page, minutes);
-  if (p && !(await rightUnit(p))) {
-    console.log(`  !! Logged in, but not to ${UNIT}. Pick ${UNIT} on the login screen.`);
-    return null;
+  // a login that lands on another account's user is logged out (checkLogin) and tried once more
+  for (let tries = 1; ; tries++) {
+    const p = await waitForLogin(ctx, page, minutes);
+    if (!p) return null;
+    if (!(await rightUnit(p))) {
+      console.log(`  !! Logged in, but not to ${UNIT}. Pick ${UNIT} on the login screen.`);
+      return null;
+    }
+    const c = await checkLogin(p);
+    if (c === "ok") return p;
+    if (c === "none") { console.log("  !! The portal shows the form but did not keep the login. Log in again."); return null; }
+    if (tries >= 2) return null;
+    console.log("[[LOGIN]] Log in again in the Edge window and pick this account's email, the tool goes on by itself.");
+    page = p;
   }
-  return p;
-}
-
-function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return {}; } }
-
-// Turn work-site single sign-on off in a profile, before Edge starts. Edge resets profile_sso_option
-// unless it is marked as the user's own choice and the profile is not the "first profile" (tested 01/12/2026).
-function ssoOff(dir) {
-  fs.mkdirSync(path.join(dir, "Default"), { recursive: true });
-  const lsf = path.join(dir, "Local State"), pf = path.join(dir, "Default", "Preferences");
-  const ls = readJson(lsf);
-  ls.profiles = ls.profiles || {};
-  ls.profiles.edge_sso_info = Object.assign(ls.profiles.edge_sso_info || {}, { first_profile_key: "NotDefault", aad_sso_algo_state: 0 });
-  fs.writeFileSync(lsf, JSON.stringify(ls));
-  const pr = readJson(pf);
-  pr.edge = pr.edge || {};
-  pr.edge.profile_sso_info = Object.assign(pr.edge.profile_sso_info || {}, { is_first_profile: false, aad_sso_algo_state: 0, set_by_user: true });
-  pr.edge.profile_sso_option = 2;
-  pr.signin = Object.assign(pr.signin || {}, { interception_enabled: false });   // no "switch profile" offer
-  pr.profiles = pr.profiles || {}; pr.profiles.edge = pr.profiles.edge || {};
-  pr.profiles.edge.web_signin_cta = Object.assign(pr.profiles.edge.web_signin_cta || {}, { opt_out: true });
-  fs.writeFileSync(pf, JSON.stringify(pr));
 }
 
 // Open Edge on the current account's profile. Returns { ctx, page }.
@@ -204,15 +304,15 @@ async function openPortal(headless = false) {
   const args = ["--start-maximized"];
   if (SOLO) {
     args.push(SOLO_FEATURES);
-    // a profile made before SSO was turned off may be logged in as the Windows account: start it again
-    // once (only the portal login lives there, the user logs in once more, with the right email)
+    // made by an older version: start it again once (only the portal login lives there, the user logs
+    // in once more and picks this account's email)
     if (!fs.existsSync(path.join(PROFILE, SOLO_MARK)) && fs.existsSync(PROFILE)) {
       try { fs.rmSync(PROFILE, { recursive: true, force: true }); console.log("  Reset the Edge profile of this account, log in to it once more."); }
       catch (e) { console.log("  !! Could not reset the Edge profile of this account (" + e.code + "). Close Edge windows of the tool and try again."); }
     }
     try {
-      ssoOff(PROFILE);
-      fs.writeFileSync(path.join(PROFILE, SOLO_MARK), "Single sign-on with the Windows account is off for this profile.\n");
+      fs.mkdirSync(PROFILE, { recursive: true });
+      fs.writeFileSync(path.join(PROFILE, SOLO_MARK), "Edge profile of a Payment Tool portal account (3.2 setup).\n");
     } catch (e) { console.log("  !! Could not set up the Edge profile of this account (" + e.code + ")."); }
   }
   const ctx = await chromium.launchPersistentContext(PROFILE, { headless, channel: "msedge", viewport: null, args });
@@ -221,7 +321,7 @@ async function openPortal(headless = false) {
   return { ctx, page };
 }
 
-module.exports = { formLoaded, pastLogin, waitForLogin, ensureForm, pickUnit, front, openPortal, HOME, FORM, UNIT };
+module.exports = { formLoaded, pastLogin, waitForLogin, ensureForm, checkLogin, pickUnit, front, openPortal, HOME, FORM, UNIT };
 
 if (require.main === module) (async () => {
   const { ctx, page } = await openPortal(false);

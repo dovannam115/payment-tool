@@ -1,5 +1,14 @@
 Payment Tool - release notes
 
+3.2 (2026-12-01)
+- Portal accounts after the first one: single sign-on through Windows is back on. PVI's security check needs it: 3.0 and 3.1 turned it off, and Microsoft then showed only "Switch Edge profile". Microsoft now lists the work accounts on Windows: pick the email of the account you are logging in to.
+- An email that is not on that list must be added to Windows once, on each PC: Settings > Accounts > Email & accounts > Add a work or school account.
+- The tool remembers which email each account picked on the Microsoft list and clicks it by itself next time.
+- After logging in, the tool checks which portal user it got. If it is the user of another account in the list, it logs that person out (portal and Microsoft sign-in) and asks for the login once more; a second wrong login stops it, nothing is filled. The log shows "Logged in to the portal as ...".
+- If Edge closes the page during the login, the tool opens the portal again and carries on when the login went through.
+- The form page showing without a real login is no longer taken as logged in.
+- Accounts after the first one are set up again once after this update: log in to each one more time.
+
 3.1 (2026-12-01)
 - Portal accounts after the first one: Edge no longer offers to sign in to Edge or to switch profile after the Microsoft login (a box with only a Switch button). If it still shows up, do not click Switch: wait until the tool says Logged in, then close Edge.
 
