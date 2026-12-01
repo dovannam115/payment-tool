@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.1 (2026-12-01)
+- Portal accounts after the first one: Edge no longer offers to sign in to Edge or to switch profile after the Microsoft login (a box with only a Switch button). If it still shows up, do not click Switch: wait until the tool says Logged in, then close Edge.
+
 3.0 (2026-12-01)
 - Portal accounts: a new account now always gets the Microsoft email box, also on a PC with only one work account on Windows. 2.9 could still log a new account straight in to the Windows account there.
 - Accounts after the first one are set up again once after this update: log in to each of them one more time, with its own email. Answer Yes to "Stay signed in?", then the tool goes straight in next time.

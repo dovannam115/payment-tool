@@ -15,7 +15,11 @@ const PROFILE = process.env.TB_PROFILE || path.join(ROOT, ".edge-profile");
 // (once: the login then stays in this profile).
 // (A private window was tried first: Edge drops the page right after the Microsoft login there.)
 const SOLO    = process.env.TB_SOLO === "1";
-const SOLO_FEATURES = "--disable-features=msImplicitSignin,msAutoToggleAADPrtSSOForNonAADProfile";
+// the first two keep the Windows account out; the others are Edge's offers after a work login on the web
+// ("sign in to Edge" / a box with only a Switch button, seen on a user PC 01/12/2026): Switch moved the
+// page out of the tool's window, so they are turned off too
+const SOLO_FEATURES = "--disable-features=msImplicitSignin,msAutoToggleAADPrtSSOForNonAADProfile," +
+  "msEnableAADWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableWebSignInCta,msForceSigninSwitchProfile,msMoreProfileSwitch";
 const SOLO_MARK = "pt_sso_off.txt";   // in the profile folder: made with SSO off (older ones may hold a wrong login)
 // TB_UNIT = the Đơn vị set for that account in the app ("PVI Digital", "PVI Connect"); empty = user picks
 const UNIT    = (process.env.TB_UNIT || "").trim();
@@ -189,6 +193,9 @@ function ssoOff(dir) {
   pr.edge = pr.edge || {};
   pr.edge.profile_sso_info = Object.assign(pr.edge.profile_sso_info || {}, { is_first_profile: false, aad_sso_algo_state: 0, set_by_user: true });
   pr.edge.profile_sso_option = 2;
+  pr.signin = Object.assign(pr.signin || {}, { interception_enabled: false });   // no "switch profile" offer
+  pr.profiles = pr.profiles || {}; pr.profiles.edge = pr.profiles.edge || {};
+  pr.profiles.edge.web_signin_cta = Object.assign(pr.profiles.edge.web_signin_cta || {}, { opt_out: true });
   fs.writeFileSync(pf, JSON.stringify(pr));
 }
 

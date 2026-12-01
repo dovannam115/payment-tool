@@ -1,4 +1,4 @@
-# Build dist\Payment_Tool.zip to hand over. Run: app\pyembed\python.exe app\make_package.py
+# Build dist\Payment_Tool_v<VERSION>.zip to hand over. Run: app\pyembed\python.exe app\make_package.py
 # Ships code + pyembed + node + Invoice Check + people.xlsx, with EMPTY data\ and done\.
 # Left out: .edge-profile (Nam's portal login), data\ and done\ contents (real invoices),
 # app\dump\* (old runs), __pycache__, this script.
@@ -6,7 +6,9 @@ import os, zipfile
 from layout import ROOT, APP
 
 TOP   = "Payment-Tool"
-OUT   = os.path.join(ROOT, "dist", "Payment_Tool.zip")
+# the version is in the name, so an older zip is never sent by mistake
+VER   = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+OUT   = os.path.join(ROOT, "dist", "Payment_Tool_v%s.zip" % VER)
 FILES = ["Install.bat", "Payment Tool.bat", "Operating_Guide.html", "people.xlsx", "VERSION", "RELEASE-NOTES.txt"]
 EMPTY = ["data/", "data/_hold/", "done/", "app/dump/"]
 
