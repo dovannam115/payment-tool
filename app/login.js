@@ -8,12 +8,15 @@ const path = require("path");
 const ROOT    = path.join(__dirname, "..");
 // TB_PROFILE = the Edge profile of the portal account picked in the app (one login per account)
 const PROFILE = process.env.TB_PROFILE || path.join(ROOT, ".edge-profile");
-// TB_SOLO=1 = an account other than the first. On a PVI PC (Azure AD joined) Edge signs EVERY new profile
-// in to the Windows account, and the portal's Microsoft login then goes straight into that email: a
-// second account never got to choose its own. Its profile is opened with that sign-in turned off, so
-// Microsoft shows "Pick an account" (accounts connected to Windows log in without a code).
+// TB_SOLO=1 = an account other than the first. On a PVI PC Edge hands the Windows work account to the
+// portal's Microsoft login (signs the profile in to it, and "single sign-on for work sites" in every
+// profile): with one account on Windows the login went straight into that email, a new account never
+// got to type its own. Its profile is opened with both turned off, so Microsoft asks for the email
+// (once: the login then stays in this profile).
 // (A private window was tried first: Edge drops the page right after the Microsoft login there.)
 const SOLO    = process.env.TB_SOLO === "1";
+const SOLO_FEATURES = "--disable-features=msImplicitSignin,msAutoToggleAADPrtSSOForNonAADProfile";
+const SOLO_MARK = "pt_sso_off.txt";   // in the profile folder: made with SSO off (older ones may hold a wrong login)
 // TB_UNIT = the Đơn vị set for that account in the app ("PVI Digital", "PVI Connect"); empty = user picks
 const UNIT    = (process.env.TB_UNIT || "").trim();
 const COMPANY = "PVI Insurance";                       // both units sit under it on the login screen
@@ -171,26 +174,39 @@ async function ensureForm(ctx, page, minutes) {
   return p;
 }
 
-// The Windows account Edge put into a profile ([] when none).
-function profileAccounts(dir) {
-  try {
-    const pr = JSON.parse(fs.readFileSync(path.join(dir, "Default", "Preferences"), "utf8"));
-    return (pr.account_info || []).map((a) => a.email).filter(Boolean);
-  } catch (e) { return []; }
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return {}; } }
+
+// Turn work-site single sign-on off in a profile, before Edge starts. Edge resets profile_sso_option
+// unless it is marked as the user's own choice and the profile is not the "first profile" (tested 01/12/2026).
+function ssoOff(dir) {
+  fs.mkdirSync(path.join(dir, "Default"), { recursive: true });
+  const lsf = path.join(dir, "Local State"), pf = path.join(dir, "Default", "Preferences");
+  const ls = readJson(lsf);
+  ls.profiles = ls.profiles || {};
+  ls.profiles.edge_sso_info = Object.assign(ls.profiles.edge_sso_info || {}, { first_profile_key: "NotDefault", aad_sso_algo_state: 0 });
+  fs.writeFileSync(lsf, JSON.stringify(ls));
+  const pr = readJson(pf);
+  pr.edge = pr.edge || {};
+  pr.edge.profile_sso_info = Object.assign(pr.edge.profile_sso_info || {}, { is_first_profile: false, aad_sso_algo_state: 0, set_by_user: true });
+  pr.edge.profile_sso_option = 2;
+  fs.writeFileSync(pf, JSON.stringify(pr));
 }
 
 // Open Edge on the current account's profile. Returns { ctx, page }.
 async function openPortal(headless = false) {
   const args = ["--start-maximized"];
   if (SOLO) {
-    args.push("--disable-features=msImplicitSignin");
-    // made before this fix: Edge signed it in to the Windows account, so it would keep logging in as that
-    // person. Start it again (only the portal login lives there, the user logs in once more).
-    const had = profileAccounts(PROFILE);
-    if (had.length) {
-      try { fs.rmSync(PROFILE, { recursive: true, force: true }); console.log("  Reset the Edge profile of this account (it was signed in to " + had.join(", ") + ")."); }
+    args.push(SOLO_FEATURES);
+    // a profile made before SSO was turned off may be logged in as the Windows account: start it again
+    // once (only the portal login lives there, the user logs in once more, with the right email)
+    if (!fs.existsSync(path.join(PROFILE, SOLO_MARK)) && fs.existsSync(PROFILE)) {
+      try { fs.rmSync(PROFILE, { recursive: true, force: true }); console.log("  Reset the Edge profile of this account, log in to it once more."); }
       catch (e) { console.log("  !! Could not reset the Edge profile of this account (" + e.code + "). Close Edge windows of the tool and try again."); }
     }
+    try {
+      ssoOff(PROFILE);
+      fs.writeFileSync(path.join(PROFILE, SOLO_MARK), "Single sign-on with the Windows account is off for this profile.\n");
+    } catch (e) { console.log("  !! Could not set up the Edge profile of this account (" + e.code + ")."); }
   }
   const ctx = await chromium.launchPersistentContext(PROFILE, { headless, channel: "msedge", viewport: null, args });
   const page = ctx.pages()[0] || (await ctx.newPage());

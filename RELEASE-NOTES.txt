@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+3.0 (2026-12-01)
+- Portal accounts: a new account now always gets the Microsoft email box, also on a PC with only one work account on Windows. 2.9 could still log a new account straight in to the Windows account there.
+- Accounts after the first one are set up again once after this update: log in to each of them one more time, with its own email. Answer Yes to "Stay signed in?", then the tool goes straight in next time.
+
 2.9 (2026-12-01)
 - Update: when the new version cannot be installed (no connection to GitHub, a file that cannot be written...), the tool no longer restarts onto the same old version. The error stays on screen.
 - Update: the tool checks that the new version is really on disk before it restarts.
