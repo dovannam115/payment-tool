@@ -1,5 +1,11 @@
 Payment Tool - release notes
 
+2.9 (2026-12-01)
+- Update: when the new version cannot be installed (no connection to GitHub, a file that cannot be written...), the tool no longer restarts onto the same old version. The error stays on screen.
+- Update: the tool checks that the new version is really on disk before it restarts.
+- Restart after an update starts the tool only once, and no console window flashes up.
+- Portal accounts: every account after the first one now really logs in with its own email. Edge used to sign each account in to the Windows account, so the portal always went straight into that same email. Now Microsoft shows "Pick an account": pick the email of that account. Log in to these accounts once again after this update.
+
 2.8 (2026-11-30)
 - Guide: new section for Step 4 Hoàn tất (when to use it, what it does, what happens if it is skipped, how to undo it).
 

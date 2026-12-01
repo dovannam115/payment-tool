@@ -8,6 +8,12 @@ const path = require("path");
 const ROOT    = path.join(__dirname, "..");
 // TB_PROFILE = the Edge profile of the portal account picked in the app (one login per account)
 const PROFILE = process.env.TB_PROFILE || path.join(ROOT, ".edge-profile");
+// TB_SOLO=1 = an account other than the first. On a PVI PC (Azure AD joined) Edge signs EVERY new profile
+// in to the Windows account, and the portal's Microsoft login then goes straight into that email: a
+// second account never got to choose its own. Its profile is opened with that sign-in turned off, so
+// Microsoft shows "Pick an account" (accounts connected to Windows log in without a code).
+// (A private window was tried first: Edge drops the page right after the Microsoft login there.)
+const SOLO    = process.env.TB_SOLO === "1";
 // TB_UNIT = the Đơn vị set for that account in the app ("PVI Digital", "PVI Connect"); empty = user picks
 const UNIT    = (process.env.TB_UNIT || "").trim();
 const COMPANY = "PVI Insurance";                       // both units sit under it on the login screen
@@ -165,15 +171,37 @@ async function ensureForm(ctx, page, minutes) {
   return p;
 }
 
-module.exports = { formLoaded, pastLogin, waitForLogin, ensureForm, pickUnit, front, HOME, FORM, UNIT };
+// The Windows account Edge put into a profile ([] when none).
+function profileAccounts(dir) {
+  try {
+    const pr = JSON.parse(fs.readFileSync(path.join(dir, "Default", "Preferences"), "utf8"));
+    return (pr.account_info || []).map((a) => a.email).filter(Boolean);
+  } catch (e) { return []; }
+}
 
-if (require.main === module) (async () => {
-  const ctx = await chromium.launchPersistentContext(PROFILE, {
-    headless: false, channel: "msedge", viewport: null, args: ["--start-maximized"],
-  });
+// Open Edge on the current account's profile. Returns { ctx, page }.
+async function openPortal(headless = false) {
+  const args = ["--start-maximized"];
+  if (SOLO) {
+    args.push("--disable-features=msImplicitSignin");
+    // made before this fix: Edge signed it in to the Windows account, so it would keep logging in as that
+    // person. Start it again (only the portal login lives there, the user logs in once more).
+    const had = profileAccounts(PROFILE);
+    if (had.length) {
+      try { fs.rmSync(PROFILE, { recursive: true, force: true }); console.log("  Reset the Edge profile of this account (it was signed in to " + had.join(", ") + ")."); }
+      catch (e) { console.log("  !! Could not reset the Edge profile of this account (" + e.code + "). Close Edge windows of the tool and try again."); }
+    }
+  }
+  const ctx = await chromium.launchPersistentContext(PROFILE, { headless, channel: "msedge", viewport: null, args });
   const page = ctx.pages()[0] || (await ctx.newPage());
   for (const p of ctx.pages()) if (p !== page && (p.url() === "about:blank" || p.url() === "")) await p.close().catch(() => {});
+  return { ctx, page };
+}
 
+module.exports = { formLoaded, pastLogin, waitForLogin, ensureForm, pickUnit, front, openPortal, HOME, FORM, UNIT };
+
+if (require.main === module) (async () => {
+  const { ctx, page } = await openPortal(false);
   console.log("Opening the portal in Edge..." + (UNIT ? " (unit: " + UNIT + ")" : ""));
   const ok = await ensureForm(ctx, page, WAIT_MIN);
   console.log(ok ? "Logged in" + (UNIT ? " to " + UNIT : "") + ". Session saved, requests can be filled now."

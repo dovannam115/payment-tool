@@ -756,7 +756,15 @@ function startPoll(label){
   polling = setInterval(poll, 700);
   poll();
 }
+// one poll at a time: a slow answer overlapping the next tick printed lines twice and ran the
+// "job finished" part twice (twice a restart after an update = two servers on one port)
+let pollBusy = false;
 async function poll(){
+  if(pollBusy) return;
+  pollBusy = true;
+  try { await poll1(); } finally { pollBusy = false; }
+}
+async function poll1(){
   const r = await api("/api/job?since=" + since);
   const j = r.job;
   if(!j){ return; }
@@ -781,8 +789,13 @@ async function poll(){
     $("askBar").classList.add("hide");
     $("progRow").classList.add("hide");
     load();
-    // installed: restart straight away, so the server and the page are the same version
-    if(j.action === "update" && (j.rc === null || j.rc === 0)){ $("b-restart").classList.remove("hide"); restart(); }
+    // installed: restart straight away, so the server and the page are the same version;
+    // not installed: no restart (it would come back on the same old version), the error stays on screen
+    if(j.action === "update"){
+      if(j.rc === 0){ $("b-restart").classList.remove("hide"); restart(); }
+      else say("Cập nhật chưa thành công, tool vẫn đang ở bản v" + (ST.version || "?") +
+               ". Chụp màn hình này gửi người phụ trách tool, hoặc cài từ file zip ở mục Cập nhật.");
+    }
   }
 }
 async function answer(){ $("askBar").classList.add("hide"); await api("/api/answer", {text:""}); }
@@ -1488,7 +1501,10 @@ function showUpd(u){
   }
   if(u.notes){ $("notes").textContent = u.notes.trim(); $("notesCard").classList.remove("hide"); }
 }
+let restarting = false;
 async function restart(){
+  if(restarting) return;          // two polls can both see the finished update
+  restarting = true;
   await api("/api/restart", {});
   gone("Đang khởi động lại, cửa sổ mới tự mở sau vài giây.");
 }

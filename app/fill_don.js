@@ -298,10 +298,10 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     console.log(`-> Will fill ${dons.length} request(s):`);
     dons.forEach((d,i)=>console.log(`   ${i+1}. ${label(d)}`));
   }
-  const ctx=await chromium.launchPersistentContext(PROFILE,{headless:AUTO,channel:"msedge",viewport:null,args:["--start-maximized"]});
-  let page=ctx.pages()[0]||await ctx.newPage();
-  // close any extra blank pages so only the working one is visible
-  for(const p of ctx.pages()){ if(p!==page && (p.url()==="about:blank"||p.url()==="")) await p.close().catch(()=>{}); }
+  // the account's own Edge profile (accounts after the first are kept off the Windows account, see login.js)
+  const portal=await require("./login.js").openPortal(AUTO);
+  const ctx=portal.ctx;
+  let page=portal.page;
   console.log(`\n=== Tool B - ${dons.length} request(s)${AUTO?" [AUTO]":""} ===`);
   if(!AUTO) console.log("Opening the form and filling now. Watch the Edge window; do NOT close it.");
   const report=[], skippedAll=[];
@@ -349,7 +349,8 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     if(fileAttachs.length) rep.push(await T("file attach", ()=>attach(page,fileAttachs)) + ` (${(d.totrinh||[]).length} to-trinh + ${checkFiles.length} check)`);
     if(d.invoices && d.invoices.length) rep.push(await T("invoice rows", ()=>editRows(page,d.invoices,F.Ten_Hang_Hoa||"Ăn uống")));
     }
-    const warns=await page.evaluate(()=>[...document.querySelectorAll(".ant-message-notice,.ant-notification-notice")].map(e=>e.innerText.trim().replace(/\s+/g," ")).filter(Boolean));
+    if(page.isClosed()){ console.log("  !! The Edge window was closed while filling, stopping here."); break; }
+    const warns=await page.evaluate(()=>[...document.querySelectorAll(".ant-message-notice,.ant-notification-notice")].map(e=>e.innerText.trim().replace(/\s+/g," ")).filter(Boolean)).catch(()=>[]);
     console.log(rep.join("\n"));
     if(warns.length) console.log("  portal messages: "+warns.join(" | "));
     const shot=path.join(DUMP,`don_${i+1}.png`);

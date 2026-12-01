@@ -218,8 +218,12 @@ def step_check(names, redo, tax=True):
 
 def portal_env():
     a = acc_current()
-    return {"TB_WEB": "1", "TB_PROFILE": acc_profile(a["id"]), "TB_UNIT": a["unit"],
-            "TB_UNITS_FILE": os.path.join(DUMP, "units.json")}
+    env = {"TB_WEB": "1", "TB_PROFILE": acc_profile(a["id"]), "TB_UNIT": a["unit"],
+           "TB_UNITS_FILE": os.path.join(DUMP, "units.json")}
+    # every account but the first: its Edge profile is kept off the Windows account (Edge would sign it in
+    # and the portal would log in as that person), see login.js TB_SOLO
+    if a["id"] != "default": env["TB_SOLO"] = "1"
+    return env
 
 
 KINDS = {"thanh_toan": "Thanh toán", "hoan_ung": "Hoàn ứng"}
@@ -745,9 +749,15 @@ def update_check():
     return out
 
 
+class UpdateError(Exception):
+    pass
+
+
 def update_apply(job):
-    c = cfg()
-    if not c["repo"]: job.put("update.json has no repo yet."); return
+    """Returns only when the new version is on disk; anything else raises, so the page does not
+    restart the tool onto the same old version."""
+    c = cfg(); cur = version()
+    if not c["repo"]: raise UpdateError("update.json has no repo yet.")
     url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (c["repo"], c["branch"] or "main")
     job.put("Downloading %s ..." % url)
     data = http_get(url, c["token"], timeout=120)
@@ -755,10 +765,19 @@ def update_apply(job):
     try:
         zp = os.path.join(tmp, "src.zip")
         open(zp, "wb").write(data)
-        with zipfile.ZipFile(zp) as z: z.extractall(tmp)
+        try:
+            with zipfile.ZipFile(zp) as z: z.extractall(tmp)
+        except zipfile.BadZipFile:
+            raise UpdateError("The download is not a zip file (%d bytes). A firewall or proxy may be "
+                              "blocking codeload.github.com on this PC." % len(data))
         roots = [os.path.join(tmp, d) for d in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, d))]
-        if not roots: job.put("Downloaded file has no source folder."); return
+        if not roots: raise UpdateError("Downloaded file has no source folder.")
         src = roots[0]
+        try: new = open(os.path.join(src, "VERSION"), encoding="utf-8").read().strip()
+        except Exception: new = ""
+        if not new or cmp_ver(new, cur) <= 0:
+            raise UpdateError("GitHub sent v%s, this PC has v%s. Nothing installed, try again in a few minutes."
+                              % (new or "?", cur))
         backup = os.path.join(ROOT, "app", "_backup_" + time.strftime("%Y%m%d_%H%M%S"))
         n = 0
         for base, dirs, files in os.walk(src):
@@ -776,14 +795,16 @@ def update_apply(job):
                 job.put("  " + rel)
         job.put("")
         job.put("%d file(s) updated. Old copies kept in %s" % (n, os.path.basename(backup) if n else "-"))
-        job.put("Version on disk is now %s. Restart the tool to use it." % version())
         UPD["cache"] = None
+        if version() != new:
+            raise UpdateError("VERSION on disk is %s, expected %s." % (version(), new))
+        job.put("Version on disk is now %s. Restarting the tool." % version())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def update_local(zip_path, job):
-    if not os.path.exists(zip_path): job.put("File not found: %s" % zip_path); return
+    if not os.path.exists(zip_path): raise UpdateError("File not found: %s" % zip_path)
     job.put("Installing from %s" % zip_path)
     tmp = tempfile.mkdtemp(prefix="pt_upd_")
     try:
@@ -801,7 +822,8 @@ def update_local(zip_path, job):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copy2(full, dst); n += 1; job.put("  " + rel.replace("\\", "/"))
         job.put("")
-        job.put("%d file(s) updated. Restart the tool to use it." % n)
+        if not n: raise UpdateError("The zip has no tool files in it.")
+        job.put("%d file(s) updated. Restarting the tool." % n)
         UPD["cache"] = None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -810,13 +832,19 @@ def update_local(zip_path, job):
 def job_update(mode, zip_path=""):
     j = Job("update", [], "Cập nhật")
     def body():
+        # rc 0 = installed (the page restarts the tool), 1 = not installed (the page keeps the error on screen)
+        cur = version()
         try:
             if mode == "local": update_local(zip_path, j)
             else: update_apply(j)
+            j.rc = 0
+            log("update %s: v%s -> v%s" % (mode, cur, version()))
         except urllib.error.HTTPError as ex:
             j.put("GitHub returned %s. Check the repo name and branch in app\\update.json." % ex.code)
+            j.rc = 1; log("update %s failed: HTTP %s" % (mode, ex.code))
         except Exception as ex:
             j.put("Update failed: %s" % ex)
+            j.rc = 1; log("update %s failed: %r" % (mode, ex))
         j.state = "done"
     j.run = body
     return j
@@ -1046,15 +1074,36 @@ class Handler(BaseHTTPRequestHandler):
         return self.json({"error": "not found"}, 404)
 
 
+RESTARTING = []
+RUN_LOCK = threading.Lock()
+
+
 def restart():
-    """Start a detached helper that waits for this process to free the port, then runs the .bat."""
-    helper = ("import os,time,subprocess\n"
-              "time.sleep(2.0)\n"
-              "os.startfile(r'%s')\n" % BAT)
+    """Start a detached helper that waits for this process to free the port, then starts the server again.
+    Only once: two restarts would start two servers on the same port (Windows lets both bind it)."""
+    with RUN_LOCK:
+        if RESTARTING: return
+        RESTARTING.append(time.time())
+    log("restart")
     exe = sys.executable or "pythonw.exe"
     pw = os.path.join(os.path.dirname(exe), "pythonw.exe")
-    subprocess.Popen([pw if os.path.exists(pw) else exe, "-c", helper],
-                     creationflags=NO_WINDOW | 0x00000008)
+    pw = pw if os.path.exists(pw) else exe
+    # the new start waits for the port to be free (a start while the old server still holds it would
+    # only open a window onto the server that is closing), and runs pythonw itself, not the .bat,
+    # so no console window flashes up
+    helper = ("import os,time,socket,subprocess\n"
+              "time.sleep(1.0)\n"
+              "end = time.time() + 20\n"
+              "while time.time() < end:\n"
+              "    s = socket.socket(); s.settimeout(0.5)\n"
+              "    try: s.connect((%r, %d)); busy = True\n"
+              "    except Exception: busy = False\n"
+              "    finally: s.close()\n"
+              "    if not busy: break\n"
+              "    time.sleep(0.3)\n"
+              "subprocess.Popen([%r, %r], cwd=%r, creationflags=0x08000008)\n"
+              % (HOST, PORT, pw, os.path.join(APP, "server.py"), ROOT))
+    subprocess.Popen([pw, "-c", helper], creationflags=NO_WINDOW | 0x00000008)
     threading.Timer(0.5, lambda: SHUTDOWN and SHUTDOWN[0]()).start()
 
 
@@ -1284,6 +1333,7 @@ def main():
     open_ui()
     try: srv.serve_forever()
     except KeyboardInterrupt: pass
+    srv.server_close()      # free the port now, a restart is waiting for it
     log("closed")
 
 
