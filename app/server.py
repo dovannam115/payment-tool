@@ -275,13 +275,36 @@ def users_learn(aid, value, key="user"):
 
 KINDS = {"thanh_toan": "Thanh toán", "hoan_ung": "Hoàn ứng"}
 
-def step_fill(names, kind="thanh_toan"):
-    """kind = "Loại đơn" picked on Bước 2. Hoàn ứng -> Hình thức thanh toán = Thanh toán công nợ."""
+def fill_month(m):
+    """"Tháng" picked on Bước 2 as YYYY-MM, or "" (build_input then uses this month)."""
+    m = str(m or "").strip()
+    return m if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", m) else ""
+
+
+def fill_date(v, month):
+    """"Ngày đề nghị" picked on Bước 2 (YYYY-MM-DD), as a date. Missing or bad: the last day of a past
+    month picked, else today. Never later than today."""
+    import calendar, datetime as dt
+    today = dt.date.today()
+    try: d = dt.date.fromisoformat(str(v or "").strip())
+    except ValueError: d = None
+    if d is None and month:
+        y, m = int(month[:4]), int(month[5:])
+        if (y, m) < (today.year, today.month): d = dt.date(y, m, calendar.monthrange(y, m)[1])
+    return min(d or today, today)
+
+
+def step_fill(names, kind="thanh_toan", month="", rdate=None):
+    """kind = "Loại đơn" picked on Bước 2. Hoàn ứng -> Hình thức thanh toán = Thanh toán công nợ.
+    month = "Tháng" picked on Bước 2 (YYYY-MM): the month written in Diễn giải.
+    rdate = "Ngày đề nghị" picked on Bước 2 (a date): written in the Excel and picked on the portal form."""
     env = portal_env()
     if names: env["TB_ONLY"] = ";".join(names)
     hu = kind == "hoan_ung"
     if hu: env["TB_KIND"] = "hoan_ung"
-    return [(PY + ["-u", os.path.join(APP, "build_input.py")] + (["--hoan-ung"] if hu else []), {}),
+    if rdate: env["TB_DATE"] = rdate.strftime("%d/%m/%Y")
+    return [(PY + ["-u", os.path.join(APP, "build_input.py")] + (["--hoan-ung"] if hu else [])
+             + (["--month", month] if month else []) + (["--date", rdate.isoformat()] if rdate else []), {}),
             (PY + ["-u", os.path.join(APP, "don_to_json.py")], {}),
             ([NODE, os.path.join(APP, "fill_don.js")], env)]
 
@@ -1066,9 +1089,12 @@ class Handler(BaseHTTPRequestHandler):
                 job = Job(action, step_check(names, bool(d.get("redo")), d.get("tax", True) is not False), "Kiểm tra hóa đơn")
             elif action == "fill":
                 kind = d.get("kind") if d.get("kind") in KINDS else "thanh_toan"
-                job = Job(action, step_fill(names, kind), "Điền đơn lên cổng")
-                job.put("Request type: %s%s" % (KINDS[kind],
-                        " (Hình thức thanh toán: Thanh toán công nợ)" if kind == "hoan_ung" else ""))
+                month = fill_month(d.get("month"))
+                rdate = fill_date(d.get("date"), month)
+                job = Job(action, step_fill(names, kind, month, rdate), "Điền đơn lên cổng")
+                job.put("Request type: %s%s | request date %s" % (KINDS[kind],
+                        " (Hình thức thanh toán: Thanh toán công nợ)" if kind == "hoan_ung" else "",
+                        rdate.strftime("%d/%m/%Y")))
             elif action == "archive":
                 if not names: return self.json({"error": "no names"}, 400)
                 job = Job(action, step_archive(names), "Hoàn tất")

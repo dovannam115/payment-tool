@@ -1,6 +1,6 @@
 # Build data\Request_Input.xlsx for fill_don.js: one row (= one request) per folder data\<Ho ten>\.
 # File rules are in layout.py (XML + same-name PDF = invoice, other PDF = to trinh, check\ = check PDF).
-import sys, os, re, glob
+import sys, os, re, glob, calendar
 from datetime import date
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -35,6 +35,29 @@ def rel(p): return os.path.relpath(p, DATA) if p else ""
 # --hoan-ung (Bước 2 "Loại đơn" = Hoàn ứng): Hình thức thanh toán = Thanh toán công nợ instead of Chuyển khoản
 HOAN_UNG = "--hoan-ung" in sys.argv
 
+def arg_month():
+    """--month YYYY-MM (Bước 2 "Tháng"): the month written in Diễn giải. Missing or bad -> this month."""
+    if "--month" in sys.argv:
+        i = sys.argv.index("--month")
+        m = re.fullmatch(r"(\d{4})-(\d{2})", sys.argv[i + 1].strip()) if i + 1 < len(sys.argv) else None
+        if m and 1 <= int(m.group(2)) <= 12: return int(m.group(2)), int(m.group(1))
+    t = date.today(); return t.month, t.year
+
+def request_date(mm, yy):
+    """Ngày đề nghị: --date YYYY-MM-DD (Bước 2 "Ngày ĐN"). Without it: today, or the last day of a past month picked."""
+    t = date.today()
+    if "--date" in sys.argv:
+        i = sys.argv.index("--date")
+        try: return min(date.fromisoformat(sys.argv[i + 1].strip()), t)
+        except (IndexError, ValueError): pass
+    if (yy, mm) < (t.year, t.month): return date(yy, mm, calendar.monthrange(yy, mm)[1])
+    return t
+
+def dien_giai(person, mm, yy):
+    if HOAN_UNG:
+        return f"Hoàn ứng chi phí giao dịch khách hàng tháng {mm:02d}.{yy}" + (f" - {person}" if person else "")
+    return f"Thanh toán chi phí giao dịch khách hàng Tháng {mm:02d}/{yy}" + (f"-{person}" if person else "")
+
 def main():
     out_xlsx=os.path.join(DATA,"Request_Input.xlsx")
     scans={p:scan_full(p) for p in people_dirs()}
@@ -42,12 +65,15 @@ def main():
     if not groups: sys.exit("No invoice .xml found in data\\<name>\\.")
     people=load_people()
     today=date.today()
+    mm,yy=arg_month()
+    req=request_date(mm,yy)
 
     cols=["Ngay_De_Nghi","Nguoi_De_Nghi","Nhom_Ke_Toan","Chung_Tu_Kem_Theo","Dien_Giai","Ghi_Chu","Ten_Hang_Hoa",
           "Hinh_Thuc_Thanh_Toan","Loai_Chuyen_Khoan","Ngan_Hang","So_Tai_Khoan","Ma_Tien_Te",
           "Nguoi_Thu_Huong","Ma_Citad","XML_HoaDon","HoaDon_PDF","ToTrinh_PDF","Check_PDF"]
     wb=Workbook(); ws=wb.active; ws.title="DATA"; ws.append(cols)
     hfill=PatternFill("solid",start_color=NAVY); thin=Side(style="thin",color="BFBFBF"); bd=Border(thin,thin,thin,thin)
+    print(f"Month in the description: {mm:02d}/{yy} | request date: {req:%d/%m/%Y}")
     print("Built requests:")
     for name,invs,tt in groups:
         xmls=";".join(rel(i["xml"]) for i in invs)
@@ -61,14 +87,9 @@ def main():
         miss_p=[i["stem"] for i in invs if not i["pdf"]]
         # To trinh nguon = every PDF in the person folder that is not an invoice PDF
         totrinh_s=";".join(rel(p) for p in tt)
-        # thang trong dien giai = thang lam de nghi (hom nay), khong theo ngay hoa don
-        thang=today.strftime("%m/%Y")
-        # name cua thu muc con = TEN NGUOI; dien giai theo tung nguoi
+        # thang trong dien giai = thang chon o Buoc 2 (mac dinh thang hien tai); ten thu muc con = TEN NGUOI
         person=name
-        if person:
-            dien=f"Thanh toán chi phí giao dịch khách hàng Tháng {thang}-{person}"
-        else:
-            dien=f"Thanh toán chi phí giao dịch khách hàng Tháng {thang}".rstrip()
+        dien=dien_giai(person, mm, yy)
         info=people.get(person, {})
         ngan_hang=info.get("ngan_hang",""); so_tk=info.get("so_tk","")
         has_bank = bool(ngan_hang and so_tk)   # can DU ngan hang + so TK moi auto-dien
@@ -80,7 +101,7 @@ def main():
             hinh_thuc, loai_ck, ngan_hang, so_tk = "Thanh toán công nợ", "", "", ""
         else:
             hinh_thuc, loai_ck = "Chuyển khoản", "Nội địa"
-        ws.append([today, person, "Kế toán Đơn vị thành viên","", dien, "", "Ăn uống",
+        ws.append([req, person, "Kế toán Đơn vị thành viên","", dien, "", "Ăn uống",
                    hinh_thuc, loai_ck, ngan_hang, so_tk, "VND", thu_huong, "", xmls, pdfs, totrinh_s, checks])
         label=person or "(all)"
         print(f"  {label}: {len(invs)} invoice(s)"
@@ -95,6 +116,8 @@ def main():
         for i in invs:
             r=log.get(os.path.basename(i["xml"]))
             flag=(f"  !! {check_problem(r)}" if r and check_problem(r) else "")
+            if str(i["ngay"] or "")[:10] > req.isoformat():
+                flag+=f"  !! invoice dated after the request date {req:%d/%m/%Y}"
             print(f"      {i['stem']}: {i['kh']} no.{i['sh']} date {i['ngay']} total {i['tong']}  [{i['seller']}]{flag}")
 
     for c in ws[1]:
@@ -112,10 +135,10 @@ def main():
      ["Mỗi thư mục data\\<Họ tên>\\ thành 1 đơn. XML + PDF cùng tên = hóa đơn, PDF khác = tờ trình, check\\ = kết quả kiểm tra."],
      ["Mỗi dòng = 1 đơn. Kiểm tra lại rồi điền các cột còn trống:"],[""],
      ["Cột","Việc cần làm"],
-     ["Ngay_De_Nghi","Ngày lúc tool điền đơn (Bước 2 luôn lấy ngày hiện tại)."],
+     ["Ngay_De_Nghi","Ngày chọn ở ô Ngày ĐN (Bước 2). Mặc định: hôm nay, hoặc ngày cuối tháng nếu ô Tháng chọn tháng trước."],
      ["Nguoi_De_Nghi","Đã điền theo tên thư mục. Kiểm tra lại cho khớp tên trên cổng."],
      ["Nguoi_Thu_Huong","Đã điền theo tên. Nếu thụ hưởng là tài khoản thì sửa cho đúng."],
-     ["Dien_Giai","Đã sinh 'Thanh toán chi phí giao dịch khách hàng Tháng MM/YYYY-Tên' (tháng hiện tại). Sửa nếu cần."],
+     ["Dien_Giai","Thanh toán: 'Thanh toán chi phí giao dịch khách hàng Tháng MM/YYYY-Tên'. Hoàn ứng: 'Hoàn ứng chi phí giao dịch khách hàng tháng MM.YYYY - Tên'. Tháng lấy theo ô Tháng ở Bước 2 (mặc định tháng hiện tại). Sửa nếu cần."],
      ["Ten_Hang_Hoa","Tên hàng hóa ghi vào mọi dòng trong danh sách hóa đơn (nút Sửa). Mặc định 'Ăn uống'."],
      ["Nhom_Ke_Toan / Ma_Tien_Te","Đã điền mặc định (Kế toán Đơn vị thành viên / VND)."],
      ["Hinh_Thuc_Thanh_Toan","Loại đơn Thanh toán: Chuyển khoản. Loại đơn Hoàn ứng: Thanh toán công nợ (chọn ở Bước 2)."],

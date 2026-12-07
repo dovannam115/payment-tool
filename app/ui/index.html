@@ -300,6 +300,10 @@
           </select>
         </div>
         <div class="accrow">
+          <select class="inp" id="month" title="Tháng ghi trong Diễn giải của đơn" onchange="fillDays(); saveMonth()"></select>
+          <select class="inp" id="rdate" title="Ngày đề nghị trên đơn" onchange="saveMonth()"></select>
+        </div>
+        <div class="accrow">
           <select class="inp" id="acc" title="Tài khoản đăng nhập cổng" onchange="useAcc(this.value)"></select>
           <button class="btn gho sm" id="b-acc" onclick="openAcc()">Tài khoản</button>
         </div>
@@ -728,8 +732,12 @@ async function run(action, extra){
     if(warn.length && !confirm("Còn lưu ý về file:\n\n" +
         warn.map(p => p.name + ":\n  - " + p.warnings.join("\n  - ")).join("\n\n") +
         "\n\nVẫn điền đơn?")) return;
+    const late = lateInvoices(scope);
+    if(late.length && !confirm("Ngày đề nghị " + dmy($("rdate").value) + " sớm hơn ngày hóa đơn:\n\n" +
+        late.join("\n") + "\n\nVẫn điền đơn với ngày này?")) return;
   }
-  const body = Object.assign({action, names, redo: $("redo").checked, tax: $("tax").checked, kind: $("kind").value}, extra || {});
+  const body = Object.assign({action, names, redo: $("redo").checked, tax: $("tax").checked,
+                              kind: $("kind").value, month: $("month").value, date: $("rdate").value}, extra || {});
   $("out").textContent = "";
   since = 0;
   const r = await api("/api/run", body);
@@ -739,6 +747,45 @@ async function run(action, extra){
 // "Loại đơn" on Bước 2 is remembered on this PC (Thanh toán when nothing is saved)
 function saveKind(){ try{ localStorage.setItem("pt_kind", $("kind").value); }catch(e){} }
 (function(){ try{ const k = localStorage.getItem("pt_kind"); if(k === "hoan_ung" || k === "thanh_toan") $("kind").value = k; }catch(e){} })();
+// "Tháng" on Bước 2 = the month written in Diễn giải (this month and the 12 before it).
+// "Ngày đề nghị" = a day of that month: up to today for this month (default today),
+// the whole month for a past one (default its last day). Picks are kept until the calendar month changes.
+function ym(d){ return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+function p2(n){ return String(n).padStart(2, "0"); }
+function dmy(iso){ const [y, m, d] = String(iso).slice(0, 10).split("-"); return d + "/" + m + "/" + y; }
+function fillDays(){
+  const s = $("rdate"), [y, m] = $("month").value.split("-").map(Number), now = new Date();
+  const last = ym(now) === $("month").value ? now.getDate() : new Date(y, m, 0).getDate();
+  s.innerHTML = "";
+  for(let d = last; d >= 1; d--){
+    const o = document.createElement("option");
+    o.value = y + "-" + p2(m) + "-" + p2(d); o.textContent = "Ngày ĐN " + p2(d) + "/" + p2(m) + "/" + y;
+    s.appendChild(o);
+  }
+}
+function saveMonth(){ try{ localStorage.setItem("pt_month", JSON.stringify({v: $("month").value, d: $("rdate").value, on: ym(new Date())})); }catch(e){} }
+(function(){
+  const s = $("month"), now = new Date();
+  for(let i = 0; i < 13; i++){
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1), o = document.createElement("option");
+    o.value = ym(d); o.textContent = "Tháng " + p2(d.getMonth() + 1) + "/" + d.getFullYear();
+    s.appendChild(o);
+  }
+  let m = null;
+  try{ m = JSON.parse(localStorage.getItem("pt_month") || "null"); }catch(e){}
+  if(m && m.on === ym(now) && [...s.options].some(o => o.value === m.v)) s.value = m.v;
+  fillDays();
+  if(m && m.on === ym(now) && m.v === s.value && [...$("rdate").options].some(o => o.value === m.d)) $("rdate").value = m.d;
+})();
+// people in this fill whose latest invoice is dated after the picked Ngày đề nghị
+function lateInvoices(scope){
+  const rd = $("rdate").value, out = [];
+  for(const p of scope){
+    const last = (p.detail || []).map(iv => String(iv.ngay || "").slice(0, 10)).filter(Boolean).sort().pop();
+    if(last && last > rd) out.push(p.name + ": hóa đơn muộn nhất ngày " + dmy(last));
+  }
+  return out;
+}
 function runZip(){
   const z = $("zipPath").value.trim();
   if(!z){ say("Dán đường dẫn file zip trước."); return; }

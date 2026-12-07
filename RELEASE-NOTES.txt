@@ -1,5 +1,11 @@
 Payment Tool - release notes
 
+3.3 (2026-12-07)
+- Step 2 has two new boxes: Tháng and Ngày ĐN. Tháng is the month written in the description, Ngày ĐN is the request date picked on the portal form. Requests for last month made this month now carry last month.
+- Tháng starts on this month and goes back 12 months. Ngày ĐN starts on today, or on the last day of a past month picked, and any day of that month can be chosen. Both are kept until the calendar month changes.
+- Hoàn ứng description: "Hoàn ứng chi phí giao dịch khách hàng tháng MM.YYYY - <name>". Thanh toán keeps "Thanh toán chi phí giao dịch khách hàng Tháng MM/YYYY-<name>".
+- Điền đơn warns before filling when an invoice is dated after Ngày ĐN, and lists the people and their latest invoice date. The log flags those invoices too.
+
 3.2 (2026-12-01)
 - Portal accounts after the first one: single sign-on through Windows is back on. PVI's security check needs it: 3.0 and 3.1 turned it off, and Microsoft then showed only "Switch Edge profile". Microsoft now lists the work accounts on Windows: pick the email of the account you are logging in to.
 - An email that is not on that list must be added to Windows once, on each PC: Settings > Accounts > Email & accounts > Add a work or school account.

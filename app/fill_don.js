@@ -35,7 +35,7 @@ async function setDate(page, value){
       const tryClick=async()=>{ const c=page.locator(`.ant-picker-dropdown .ant-picker-cell[title="${title}"]`);
         if(await c.count()){ await c.first().click(); return true; } return false; };
       if(await tryClick()) return "ok";
-      for(let k=0;k<6;k++){ await page.locator(".ant-picker-dropdown .ant-picker-header-prev-btn").last().click().catch(()=>{}); await page.waitForTimeout(180); if(await tryClick()) return "ok (prev)"; }
+      for(let k=0;k<13;k++){ await page.locator(".ant-picker-dropdown .ant-picker-header-prev-btn").last().click().catch(()=>{}); await page.waitForTimeout(180); if(await tryClick()) return "ok (prev)"; }
       await page.click("#ngay_ctu").catch(()=>{}); await page.waitForTimeout(200);
       for(let k=0;k<6;k++){ await page.locator(".ant-picker-dropdown .ant-picker-header-next-btn").last().click().catch(()=>{}); await page.waitForTimeout(180); if(await tryClick()) return "ok (next)"; }
     }
@@ -321,8 +321,10 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     const rep=[];
     const T = async (label, fn) => { const s=Date.now(); let r; try{ r=await fn(); }catch(e){ r="ERR:"+e.message; } return `  ${label.padEnd(16)}: ${r}  [${Date.now()-s}ms]`; };
     // NATURAL ORDER (top to bottom of the form): header fields + beneficiary + attach, THEN import XML, THEN per-row check.
-    // request date = the day it is filled, never a date carried over from an older input file
-    const now=new Date(), today=`${String(now.getDate()).padStart(2,"0")}/${String(now.getMonth()+1).padStart(2,"0")}/${now.getFullYear()}`;
+    // request date = "Ngày ĐN" picked on Bước 2 (TB_DATE dd/mm/yyyy from server.py), else the day it is filled;
+    // never a date carried over from an older input file
+    const now=new Date(), today=/^\d{2}\/\d{2}\/\d{4}$/.test(process.env.TB_DATE||"") ? process.env.TB_DATE
+      : `${String(now.getDate()).padStart(2,"0")}/${String(now.getMonth()+1).padStart(2,"0")}/${now.getFullYear()}`;
     rep.push(await T("ngay_ctu", async ()=>{
       const r=await setDate(page, today);
       const shown=(await page.inputValue("#ngay_ctu",{timeout:2000}).catch(()=>"")).trim();
