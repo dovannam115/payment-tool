@@ -225,8 +225,8 @@ class Runner:
 RUN = Runner()
 
 
-def step_check(names, redo, tax=True):
-    args = list(names) + (["--all"] if redo else []) + ([] if tax else ["--no-tax"])
+def step_check(names, redo):
+    args = list(names) + (["--all"] if redo else [])
     return [(PY + ["-u", os.path.join(APP, "check_invoices.py")] + args, {})]
 
 
@@ -1086,7 +1086,7 @@ class Handler(BaseHTTPRequestHandler):
             if RUN.busy: return self.json({"error": "busy"}, 409)
             if action != "update" and not A.STATE["ok"]: return self.locked()
             if action == "check":
-                job = Job(action, step_check(names, bool(d.get("redo")), d.get("tax", True) is not False), "Kiểm tra hóa đơn")
+                job = Job(action, step_check(names, bool(d.get("redo"))), "Kiểm tra hóa đơn")
             elif action == "fill":
                 kind = d.get("kind") if d.get("kind") in KINDS else "thanh_toan"
                 month = fill_month(d.get("month"))

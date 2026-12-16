@@ -288,7 +288,6 @@
         <div class="act">
           <button class="btn pri" id="b-check" onclick="run('check')">Kiểm tra</button>
           <label class="ck"><input type="checkbox" id="redo"> Kiểm tra lại cả HĐ đã có</label>
-          <label class="ck" title="Bỏ trống: kiểm tra tự động qua hoadon.online (không captcha) + chữ ký số trên máy, PDF giống bản In của trang. Chọn: kiểm tra trên cổng Thuế hoadondientu.gdt.gov.vn, gõ captcha từng hóa đơn trong cửa sổ Edge (chỉ bàn phím: Enter xác nhận, Esc bỏ qua)."><input type="checkbox" id="tax"> Dùng cổng Thuế (gõ captcha từng HĐ)</label>
         </div>
       </div>
       <div class="card step">
@@ -509,10 +508,6 @@ const T = new URLSearchParams(location.search).get("t") || "";
 document.getElementById("logo").src = document.getElementById("ico").href;
 const $ = (id) => document.getElementById(id);
 let ST = {people:[]}, since = 0, polling = null, busy = false;
-// remember the "cross-check with the tax authority (CAPTCHA)" tick per machine (off by default).
-// New key: the old pt_tax meant "seller tax status" and must not switch CAPTCHA mode on by itself.
-try { if (localStorage.getItem("pt_gdt") === "1") $("tax").checked = true; } catch (e) {}
-$("tax").onchange = () => { try { localStorage.setItem("pt_gdt", $("tax").checked ? "1" : "0"); } catch (e) {} };
 
 let dead = 0;
 async function api(path, body){
@@ -737,7 +732,7 @@ async function run(action, extra){
     if(late.length && !confirm("Ngày đề nghị " + dmy($("rdate").value) + " sớm hơn ngày hóa đơn:\n\n" +
         late.join("\n") + "\n\nVẫn điền đơn với ngày này?")) return;
   }
-  const body = Object.assign({action, names, redo: $("redo").checked, tax: $("tax").checked,
+  const body = Object.assign({action, names, redo: $("redo").checked,
                               kind: $("kind").value, month: $("month").value, date: $("rdate").value}, extra || {});
   $("out").textContent = "";
   since = 0;
