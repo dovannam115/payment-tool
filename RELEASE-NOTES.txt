@@ -1,5 +1,10 @@
 Payment Tool - release notes
 
+3.4.1 (2026-12-16)
+- Invoice check PDF (hoadon.online): printed the way the site's own "In" button prints it, without background graphics, and 4 pages per sheet, so each invoice fits on one A4 page.
+- The PDF holds only what the site returns: no line or label is added or changed on it. The signature check on this PC is in the log only (Status, Note).
+- Faster: the site stays open between invoices and skips pictures and trackers while checking.
+
 3.4 (2026-12-16)
 - Invoice check no longer uses kiemtrahoadon.vn (results now need a paid login). By default it checks each XML on hoadon.online: no CAPTCHA, fully automatic. The PDF is the site's own print of the result (invoice, "HÓA ĐƠN HỢP LỆ", company status, checks, signature info, amount differences).
 - The digital signature is also checked on this PC. Both websites say "valid" even for an XML edited after signing; when the check on this PC fails, the invoice is INVALID and its PDF shows a red line on top, "HÓA ĐƠN KHÔNG HỢP LỆ" and a red signature box.

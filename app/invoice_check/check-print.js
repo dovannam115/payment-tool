@@ -508,43 +508,42 @@ function onlineVerdict(text, local) {
   return { status, note: notes.join('; '), taxStatus };
 }
 
+// "Pages per sheet: 4": the pages of one PDF go 2 x 2 on A4 sheets, left to right, top to bottom
+async function fourUp(buf) {
+  const src = await PDFDocument.load(buf);
+  const out = await PDFDocument.create();
+  const pages = await out.embedPages(src.getPages());
+  const W = 595.28, H = 841.89, M = 14, G = 8;               // A4 in points, sheet margin, gap
+  const cw = (W - 2 * M - G) / 2, ch = (H - 2 * M - G) / 2;
+  for (let k = 0; k < pages.length; k += 4) {
+    const sheet = out.addPage([W, H]);
+    pages.slice(k, k + 4).forEach((pg, n) => {
+      const sc = Math.min(cw / pg.width, ch / pg.height), w = pg.width * sc, h = pg.height * sc;
+      const x = M + (n % 2) * (cw + G) + (cw - w) / 2;
+      const y = H - M - (Math.floor(n / 2) + 1) * ch - Math.floor(n / 2) * G + (ch - h) / 2;
+      sheet.drawPage(pg, { x, y, width: w, height: h });
+    });
+  }
+  return Buffer.from(await out.save());
+}
+
+// the PDF holds only what the site returned: nothing added or changed on it
+// (the signature result from this PC goes to log.csv / Check_Log only)
 async function printOnline(ctx, rec, html, printer, outDir) {
   const pp = await ctx.newPage();
   try {
     await pp.setContent(`<html><head><base href="${ONLINE}"><title></title></head><body>${html}</body></html>`,
       { waitUntil: 'load', timeout: 30000 }).catch(() => {});
-    if (rec.local.state !== 'VALID') {
-      // the signature check on this PC disagrees with the green labels: say so on the paper itself
-      await pp.evaluate(([bad, note]) => {
-        const red = '#c62828';
-        const b = document.createElement('div');
-        b.style.cssText = `border:2px solid ${bad ? red : '#e65100'};color:${bad ? red : '#e65100'};padding:6px 10px;margin:0 0 10px;font:bold 13px Arial,sans-serif`;
-        b.textContent = (bad ? 'CHỮ KÝ SỐ KHÔNG HỢP LỆ' : 'Chữ ký số: chưa xác định') + ' (kiểm tra trên máy): ' + note;
-        document.body.prepend(b);
-        if (!bad) return;
-        for (const el of document.querySelectorAll('body *')) {
-          if (el.children.length) continue;
-          const t = el.textContent.trim();
-          if (/^HÓA ĐƠN HỢP LỆ$/i.test(t)) { el.textContent = 'HÓA ĐƠN KHÔNG HỢP LỆ'; el.style.setProperty('color', red, 'important'); }
-          else if (/^Signature Valid$/i.test(t)) {
-            el.textContent = 'Signature INVALID - nội dung bị sửa sau khi ký';
-            const box = el.parentElement;
-            box.style.setProperty('border-color', red, 'important');
-            box.style.setProperty('color', red, 'important');
-            for (const c of box.querySelectorAll('*')) c.style.setProperty('color', red, 'important');
-          }
-        }
-      }, [rec.local.state === 'INVALID', rec.local.note]);
-    }
     if (printer.mode === 'pdf') {
       const out = path.join(outDir, `${path.basename(rec.file, path.extname(rec.file))}.pdf`);
       const client = await ctx.newCDPSession(pp);
+      // as the site's "In" button prints it: background graphics off (no watermark, no icons)
       const { data } = await client.send('Page.printToPDF', {
-        printBackground: true, scale: 1, paperWidth: 8.27, paperHeight: 11.69,
+        printBackground: false, scale: 1, paperWidth: 8.27, paperHeight: 11.69,
         marginTop: 0.4, marginBottom: 0.4, marginLeft: 0.4, marginRight: 0.4,
       });
       await client.detach().catch(() => {});
-      fs.writeFileSync(out, Buffer.from(data, 'base64'));
+      fs.writeFileSync(out, await fourUp(Buffer.from(data, 'base64')));
       rec.out = out;
     } else {
       await pp.evaluate(() => window.print()); await pp.waitForTimeout(2500); rec.out = 'printed';
@@ -714,4 +713,4 @@ async function main() {
 
 if (require.main === module) main().catch(e => { console.error('ERROR:', e); process.exit(1); });
 // for tests: the browser steps, without running the batch
-module.exports = { onlineCheck, printOnline, infoFromXml, openReader, loadInvoice, taxLookup, makeTurns, closeModals, lookupState };
+module.exports = { onlineCheck, printOnline, fourUp, infoFromXml, openReader, loadInvoice, taxLookup, makeTurns, closeModals, lookupState };
