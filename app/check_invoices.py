@@ -1,7 +1,8 @@
 # Run Invoice Check on data\<Ten>\*.xml -> result PDFs + log.csv in data\<Ten>\check\,
 # then rebuild data\Check_Log.xlsx (everyone: valid or not, seller still active or not).
 # Only invoices WITHOUT a check PDF yet are checked (add --all to redo everything).
-# --no-tax: skip waiting for the seller's tax status (faster; Company = Skipped in the log).
+# --no-tax: check on hoadon.online instead of the tax portal: no CAPTCHA, fully automatic (+ signature
+#           checked on this PC). Without it, the person types the tax portal's CAPTCHA once per invoice.
 # Works around Invoice Check not handling Vietnamese paths: copies XML to a temp ASCII folder, runs
 # check-print.js --pdf there, then copies CheckResults\*.pdf + log.csv back.
 import sys, os, csv, glob, shutil, tempfile, subprocess
@@ -55,9 +56,11 @@ def check_all(people, redo=False, tax=True):
         for k, p in idx.items():
             for x in todo[p]: shutil.copy2(x, os.path.join(tmp, f"{k}__{os.path.basename(x)}"))
         node = IC_NODE if os.path.exists(IC_NODE) else "node"
-        jobs = str(min(total, 5))    # check phase: 5 in parallel, 10 got throttled by the site (export is capped inside Invoice Check)
+        # signature only: 5 in parallel. Tax-portal cross-check: one at a time, a person types each CAPTCHA
+        jobs = str(min(total, 5) if not tax else 2)
         print(f"  Checking {total} invoice(s) of {sum(1 for x in todo.values() if x)} person(s) in one run ({jobs} parallel)...")
-        if not tax: print("  Seller tax status: not looked up (faster)")
+        if tax: print("  Tax portal hoadondientu.gdt.gov.vn: type the CAPTCHA in the Edge window for each invoice (Enter = OK, Esc = skip)")
+        else: print("  hoadon.online, automatic (no CAPTCHA) + digital signature checked on this PC")
         sys.stdout.flush()
         # stdout/stderr passed on purpose: without it the child writes to its own console
         # instead of our pipe, and the UI would show none of the Invoice Check output

@@ -1,5 +1,11 @@
 Payment Tool - release notes
 
+3.4 (2026-12-16)
+- Invoice check no longer uses kiemtrahoadon.vn (results now need a paid login). By default it checks each XML on hoadon.online: no CAPTCHA, fully automatic. The PDF is the site's own print of the result (invoice, "HÓA ĐƠN HỢP LỆ", company status, checks, signature info, amount differences).
+- The digital signature is also checked on this PC. Both websites say "valid" even for an XML edited after signing; when the check on this PC fails, the invoice is INVALID and its PDF shows a red line on top, "HÓA ĐƠN KHÔNG HỢP LỆ" and a red signature box.
+- New box "Dùng cổng Thuế (gõ captcha từng HĐ)": checks on the tax portal hoadondientu.gdt.gov.vn (Đọc hóa đơn XML) instead. The portal asks for a CAPTCHA for each invoice: type it in the Edge window and press Enter. Enter on an empty box gets a new code, Esc skips that invoice. A wrong code opens a new box by itself; no mouse needed.
+- log.csv Note shows what did not match (seller name, tax ID, address) and how many amount lines differ.
+
 3.3 (2026-12-07)
 - Step 2 has two new boxes: Tháng and Ngày ĐN. Tháng is the month written in the description, Ngày ĐN is the request date picked on the portal form. Requests for last month made this month now carry last month.
 - Tháng starts on this month and goes back 12 months. Ngày ĐN starts on today, or on the last day of a past month picked, and any day of that month can be chosen. Both are kept until the calendar month changes.
