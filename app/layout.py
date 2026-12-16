@@ -165,7 +165,11 @@ def check_problem(row):
     """Short warning for one log row, '' if the invoice is valid and the seller is active."""
     out=[]
     st=row.get("Status") or "?"
-    if st in ("ERROR","?"): return "chưa kiểm tra được (trang kiểm tra chậm), chạy lại bước Kiểm tra"
+    if st=="ERROR": return "lần kiểm tra trước bị lỗi giữa chừng, bấm Kiểm tra để chạy lại"
+    if st=="?":
+        # the reason is the first part of the note, e.g. "chữ ký số (máy): hóa đơn không có chữ ký số"
+        why=(row.get("Note") or "").split(";")[0].strip()
+        return "chưa xác định được hợp lệ" + (f" ({why[:120]})" if why else "")
     if st!="VALID": out.append(f"hóa đơn {'không hợp lệ' if st=='INVALID' else st}")
     if row.get("Company")=="Inactive": out.append("người bán ngừng hoạt động"+(f" ({row['Tax status']})" if row.get("Tax status") else ""))
     elif row.get("Company") not in ("Active","Skipped"): out.append("chưa đọc được tình trạng MST người bán, tra tay trên tracuunnt.gdt.gov.vn")

@@ -34,12 +34,14 @@ def pending(person, redo=False):
     pdir = os.path.join(DATA, person); cdir = os.path.join(pdir, "check")
     xmls = sorted(glob.glob(os.path.join(pdir, "*.xml")))
     if redo: return xmls
-    # already checked = in log.csv, or a check PDF whose name starts with the invoice name (renamed ones too)
-    logged = set(read_check_log(person))
+    # already checked = in log.csv, or a check PDF whose name starts with the invoice name (renamed ones too).
+    # A run that broke off (Status ERROR: browser closed, site down...) is NOT done: checked again by itself.
+    log = read_check_log(person)
     have = [f.lower() for f in os.listdir(cdir)] if os.path.isdir(cdir) else []
     def done(x):
         b = os.path.basename(x); s = os.path.splitext(b)[0].lower()
-        return b in logged or any(f.startswith(s) and f.endswith(".pdf") for f in have)
+        if b in log: return log[b].get("Status") != "ERROR"
+        return any(f.startswith(s) and f.endswith(".pdf") for f in have)
     return [x for x in xmls if not done(x)]
 
 def check_all(people, redo=False):

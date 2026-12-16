@@ -1492,11 +1492,28 @@ async function open_(what, name){
   const r = await api("/api/open", {what, name});
   if(r.error) say(r.error);
 }
-async function checkUpd(force){
+async function checkUpd(force, first){
   if(!force && ST.update){ showUpd(ST.update); return; }
   $("updMsg").textContent = "Đang kiểm tra...";
   const u = await api("/api/update/check");
   ST.update = u; showUpd(u);
+  if(force) autoUpdate(u, first);
+}
+// A new version installs itself, so every PC runs the latest fix without anyone clicking:
+// right after the tool opens, and later only while it sits idle (no job running, no dialog open,
+// nobody typed or clicked for 2 minutes), so nothing half-typed is lost by the restart.
+// One try per version per window: a failed install (e.g. GitHub still serving the old copy) is not
+// repeated in a loop; the update line stays and the next open tries again.
+let lastTouch = Date.now(), autoTried = "";
+["keydown", "mousedown", "input", "wheel"].forEach(e =>
+  document.addEventListener(e, () => { lastTouch = Date.now(); }, true));
+function autoUpdate(u, first){
+  if(!u || !u.available || busy || restarting || autoTried === u.latest) return;
+  const dialog = ["veil", "accVeil", "slipVeil"].some(id => $(id) && !$(id).classList.contains("hide"));
+  if(!first && (dialog || Date.now() - lastTouch < 2 * 60 * 1000)) return;
+  autoTried = u.latest;
+  say("Có bản mới v" + u.latest + ": tool tự cập nhật rồi tự mở lại sau vài giây.");
+  run("update");
 }
 const UPD_LINES = [
   "Có bản mới rồi ní, cập nhật đi cho mượt!!!",
@@ -1560,8 +1577,8 @@ async function quit(){
 setInterval(() => { api("/api/ping", {}); }, 3000);
 setInterval(() => { if(!busy) load(); }, 6000);
 load();
-setTimeout(() => checkUpd(true), 2500);                  // fresh check on open, so the update line shows on its own
-setInterval(() => checkUpd(true), 15 * 60 * 1000);       // and notice a new release while the window stays open
+setTimeout(() => checkUpd(true, true), 2500);            // fresh check on open: a new version installs itself
+setInterval(() => checkUpd(true), 5 * 60 * 1000);        // and while the window stays open (installed when idle)
 </script>
 </body>
 </html>

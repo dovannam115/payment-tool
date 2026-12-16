@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+3.4.3 (2026-12-16)
+- The tool updates itself: a new version installs right after the tool opens, or while it sits idle (no job running, no dialog open, nobody typing for 2 minutes), then the tool reopens on its own. Data, done and people.xlsx are kept as before.
+- Invoice check: an invoice whose last check broke off (browser closed, site down) is checked again by the plain "Kiểm tra" button, no need to tick "Kiểm tra lại cả HĐ đã có". The warning now says what happened; an invoice that cannot be judged shows the reason (e.g. no digital signature).
+
 3.4.2 (2026-12-16)
 - Invoice check runs on hoadon.online only. The "Dùng cổng Thuế (gõ captcha từng HĐ)" option and the tax portal (hoadondientu.gdt.gov.vn) were removed: no CAPTCHA to type any more.
 
