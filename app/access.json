@@ -1,5 +1,5 @@
 {
-  "rev": 19,
+  "rev": 20,
   "enforce": false,
   "allowed": [],
   "blocked": [
@@ -7,8 +7,7 @@
     "95c856f75a8793aaa94502038f2270d05c19be3f608f5061f381a691a853a168",
     "3511876cc2bf32b66e27da209d4bc4956d9ec90dead070e77993dd0cd5957b46",
     "ea89ab860066115871a07a16b0cc27c560a1d1f0fda309f894f8016781fd1bc1",
-    "02d47f21a5762657efe34180af517c434c1f7a2670a4c35891d36c9fc9d388f6",
-    "310b8dd52b23d34956ecb9298180e04193a3fdbe821a6a4dd7b60e2e1228d5f2"
+    "02d47f21a5762657efe34180af517c434c1f7a2670a4c35891d36c9fc9d388f6"
   ],
   "contact": "Nam (namdv1@pvi.com.vn)",
   "lock": {
