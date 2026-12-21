@@ -1,5 +1,5 @@
 {
-  "rev": 22,
+  "rev": 23,
   "enforce": false,
   "allowed": [],
   "blocked": [
@@ -9,7 +9,9 @@
     "02d47f21a5762657efe34180af517c434c1f7a2670a4c35891d36c9fc9d388f6"
   ],
   "tags": {
-    "11babda4e7dce230d1cda916872ea88c7b52b9c3198a662fda0883d2af6a28d3": "hosting: pvi-connect - server KVM VPS 02"
+    "11babda4e7dce230d1cda916872ea88c7b52b9c3198a662fda0883d2af6a28d3": "hosting: pvi-connect - server KVM VPS 02",
+    "0d1e3abe2835a8884ca76339fbd676d8146632078c225549ea5a365e76b00de6": "hosting: pvi-connect - server KVM VPS 02",
+    "66f8d31ff67519827691c13b4c78ab410c59df66744b957dbd08d884fd615bde": "hosting: pvi-connect - server KVM VPS 02"
   },
   "contact": "Nam (namdv1@pvi.com.vn)",
   "lock": {

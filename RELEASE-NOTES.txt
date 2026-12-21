@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.4.9 (2026-12-21)
+- The note top right can also be set for a Windows account (e.g. PVI\diemntt), not only for a PC name.
+
 3.4.8 (2026-12-21)
 - A note can be shown top right of the window on chosen PCs only (e.g. which server they pay for). It is set from GitHub, no new version needed.
 - Update: files or folders marked Read-only no longer stop an update (Permission denied). The tool clears the mark when it opens and before it writes a file.
