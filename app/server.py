@@ -744,7 +744,7 @@ def intake(raw_name, fname, data, sub=""):
 
 def state():
     j = RUN.job
-    return {"version": version(), "people": person_rows(),
+    return {"version": version(), "root": ROOT, "people": person_rows(),
             "has_input": os.path.exists(INPUT), "has_checklog": os.path.exists(CHECKLOG),
             "data_dir": DATA, "busy": RUN.busy,
             "job": ({"action": j.action, "label": j.label, "state": j.state} if j else None),
@@ -823,54 +823,117 @@ class UpdateError(Exception):
     pass
 
 
+def taken(rel):
+    """A repo path the update installs: a tool file, not under a skipped folder, not the user's own file."""
+    parts = rel.split("/")
+    return not any(p in SKIP_DIRS for p in parts[:-1]) and parts[-1] not in KEEP_FILES and wanted(parts[-1])
+
+
+def git_sha(data):
+    import hashlib
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def fetch_zip(c, job):
+    """{repo path: bytes} from the branch zip on codeload.github.com."""
+    url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (c["repo"], c["branch"] or "main")
+    job.put("Downloading %s ..." % url)
+    data = http_get(url, c["token"], timeout=120)
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise UpdateError("the download is not a zip file (%d bytes), a firewall or proxy may be "
+                          "blocking codeload.github.com" % len(data))
+    out = {}
+    for info in z.infolist():
+        if info.is_dir(): continue
+        rel = info.filename.replace("\\", "/").split("/", 1)
+        if len(rel) == 2 and taken(rel[1]): out[rel[1]] = z.read(info)
+    return out
+
+
+def fetch_files(c, job):
+    """{repo path: bytes} file by file: the file list from api.github.com (2 calls), only the files that
+    differ from this PC from raw.githubusercontent.com, read at the exact commit (no stale CDN copy).
+    For PCs where codeload.github.com is blocked; files that are already the same are left out."""
+    repo, branch, token = c["repo"], c["branch"] or "main", c["token"]
+    job.put("Downloading file by file from GitHub ...")
+    com = json.loads(http_get("https://api.github.com/repos/%s/commits/%s" % (repo, branch), token))
+    sha, tree = com["sha"], com["commit"]["tree"]["sha"]
+    t = json.loads(http_get("https://api.github.com/repos/%s/git/trees/%s?recursive=1" % (repo, tree), token))
+    out = {}
+    for e in t.get("tree", []):
+        rel = e.get("path", "")
+        if e.get("type") != "blob" or not taken(rel): continue
+        dst = os.path.join(ROOT, rel.replace("/", os.sep))
+        bat = rel.lower().endswith(".bat")   # stored with LF, the zip (.gitattributes) gives CRLF: cmd needs CRLF
+        try:
+            have = open(dst, "rb").read()
+            if git_sha(have.replace(b"\r\n", b"\n") if bat else have) == e["sha"]: continue
+        except OSError:
+            pass
+        data = http_get("https://raw.githubusercontent.com/%s/%s/%s"
+                        % (repo, sha, urllib.request.quote(rel)), token, timeout=60)
+        if git_sha(data) != e["sha"]: raise UpdateError("%s came down damaged" % rel)
+        out[rel] = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") if bat else data
+    return out
+
+
+def put_file(dst, data):
+    """Write one file; a file that antivirus or another program holds for a moment gets a few more tries."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    for i in range(4):
+        try:
+            with open(dst, "wb") as f: f.write(data)
+            return
+        except OSError:
+            if i == 3: raise
+            time.sleep(1.5)
+
+
 def update_apply(job):
     """Returns only when the new version is on disk; anything else raises, so the page does not
     restart the tool onto the same old version."""
     c = cfg(); cur = version()
     if not c["repo"]: raise UpdateError("update.json has no repo yet.")
-    url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (c["repo"], c["branch"] or "main")
-    job.put("Downloading %s ..." % url)
-    data = http_get(url, c["token"], timeout=120)
-    tmp = tempfile.mkdtemp(prefix="pt_upd_")
     try:
-        zp = os.path.join(tmp, "src.zip")
-        open(zp, "wb").write(data)
+        files = fetch_zip(c, job)
+    except Exception as ex:
+        job.put("Zip download failed (%s)." % str(ex)[:200])
+        files = fetch_files(c, job)
+    # file by file leaves VERSION out when it is the same as on this PC: nothing new then
+    new = files["VERSION"].decode("utf-8", "replace").strip() if "VERSION" in files else cur
+    if not new or cmp_ver(new, cur) <= 0:
+        raise UpdateError("GitHub sent v%s, this PC has v%s. Nothing installed, try again in a few minutes."
+                          % (new or "?", cur))
+    backup = os.path.join(ROOT, "app", "_backup_" + time.strftime("%Y%m%d_%H%M%S"))
+    n, failed = 0, []
+    # VERSION goes last: if a tool file cannot be written the PC stays on the old version and tries again
+    for rel in sorted(files, key=lambda r: r == "VERSION"):
+        dst = os.path.join(ROOT, rel.replace("/", os.sep))
+        if rel == "VERSION":
+            hard = [r for r, _ in failed if r.startswith("app/")]
+            if hard:
+                raise UpdateError("could not write %d tool file(s): %s" % (len(hard), "; ".join(
+                    "%s (%s)" % (r, e) for r, e in failed if r in hard)[:600]))
         try:
-            with zipfile.ZipFile(zp) as z: z.extractall(tmp)
-        except zipfile.BadZipFile:
-            raise UpdateError("The download is not a zip file (%d bytes). A firewall or proxy may be "
-                              "blocking codeload.github.com on this PC." % len(data))
-        roots = [os.path.join(tmp, d) for d in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, d))]
-        if not roots: raise UpdateError("Downloaded file has no source folder.")
-        src = roots[0]
-        try: new = open(os.path.join(src, "VERSION"), encoding="utf-8").read().strip()
-        except Exception: new = ""
-        if not new or cmp_ver(new, cur) <= 0:
-            raise UpdateError("GitHub sent v%s, this PC has v%s. Nothing installed, try again in a few minutes."
-                              % (new or "?", cur))
-        backup = os.path.join(ROOT, "app", "_backup_" + time.strftime("%Y%m%d_%H%M%S"))
-        n = 0
-        for base, dirs, files in os.walk(src):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            for f in files:
-                full = os.path.join(base, f)
-                rel = os.path.relpath(full, src).replace("\\", "/")
-                if f in KEEP_FILES or not wanted(f): continue
-                dst = os.path.join(ROOT, rel.replace("/", os.sep))
-                if os.path.exists(dst):
-                    b = os.path.join(backup, rel.replace("/", os.sep))
-                    os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copy2(dst, b)
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy2(full, dst); n += 1
-                job.put("  " + rel)
-        job.put("")
-        job.put("%d file(s) updated. Old copies kept in %s" % (n, os.path.basename(backup) if n else "-"))
-        UPD["cache"] = None
-        if version() != new:
-            raise UpdateError("VERSION on disk is %s, expected %s." % (version(), new))
-        job.put("Version on disk is now %s. Restarting the tool." % version())
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+            if os.path.exists(dst):
+                b = os.path.join(backup, rel.replace("/", os.sep))
+                try: os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copy2(dst, b)
+                except OSError: pass
+            put_file(dst, files[rel]); n += 1
+            job.put("  " + rel)
+        except OSError as ex:
+            failed.append((rel, ex.strerror or str(ex)))
+            job.put("  %s  NOT WRITTEN: %s" % (rel, ex.strerror or ex))
+    job.put("")
+    job.put("%d file(s) updated. Old copies kept in %s" % (n, os.path.basename(backup) if n else "-"))
+    if failed:   # only files outside app\ (launcher, guide): the tool itself is new
+        job.put("Not written (the tool works without them): " + ", ".join(r for r, _ in failed))
+    UPD["cache"] = None
+    if version() != new:
+        raise UpdateError("VERSION on disk is %s, expected %s." % (version(), new))
+    job.put("Version on disk is now %s. Restarting the tool." % version())
 
 
 def update_local(zip_path, job):
@@ -912,9 +975,14 @@ def job_update(mode, zip_path=""):
         except urllib.error.HTTPError as ex:
             j.put("GitHub returned %s. Check the repo name and branch in app\\update.json." % ex.code)
             j.rc = 1; log("update %s failed: HTTP %s" % (mode, ex.code))
+            j.why = "HTTP %s %s" % (ex.code, ex.url or "")
         except Exception as ex:
             j.put("Update failed: %s" % ex)
             j.rc = 1; log("update %s failed: %r" % (mode, ex))
+            j.why = repr(ex)
+        if j.rc:   # the owner sees in the report which PC could not update, and why
+            A.report("Payment Tool - update failed",
+                     "%s -> %s: %s | %s" % (cur, (UPD.get("cache") or {}).get("latest", "?"), j.why[:300], ROOT))
         j.state = "done"
     j.run = body
     return j

@@ -88,6 +88,13 @@ def _report(j, app, ver):
         pass
 
 
+def report(app, ver):
+    """One extra row in the owner's report (e.g. a failed update with its reason), from the saved list."""
+    have = [x for x in (_read(CACHE), _read(LOCAL)) if x]
+    j = max(have, key=lambda h: h.get("rev", 0)) if have else {}
+    threading.Thread(target=_report, args=(j, app, ver), daemon=True).start()
+
+
 def check(app, ver, report=True):
     """Saved list first (instant), then GitHub; reports the start (not a re-check). Never shows anything."""
     have = [(x, n) for x, n in ((_read(CACHE), "cache"), (_read(LOCAL), "local")) if x]

@@ -420,13 +420,14 @@
         <div>
           <div class="no">Bản đang dùng</div>
           <div class="big" id="curVer">...</div>
+          <div class="no" id="rootDir" style="text-transform:none;letter-spacing:0;margin-top:4px"></div>
         </div>
         <div class="sp" style="flex:1"></div>
         <button class="btn sm" onclick="checkUpd(true)">Kiểm tra bản mới</button>
       </div>
       <p id="updMsg" style="margin-top:10px">Đang kiểm tra...</p>
       <div class="act" style="margin-top:12px;display:flex;gap:8px">
-        <button class="btn pri hide" id="b-upd" onclick="run('update')">Tải và cài bản mới</button>
+        <button class="btn pri hide" id="b-upd" onclick="go('work'); run('update')">Tải và cài bản mới</button>
         <button class="btn hide" id="b-restart" onclick="restart()">Khởi động lại tool</button>
       </div>
     </div>
@@ -693,6 +694,8 @@ async function load(){
   if(!gated){ gated = true; api("/api/access").then(gate); } else gate(s.access);
   $("ver").textContent = "v" + s.version;
   $("curVer").textContent = "v" + s.version;
+  // which copy is running: a PC can have the installed copy and the folder the zip was extracted to
+  if(s.root) $("rootDir").textContent = "Thư mục cài: " + s.root;
   const now = JSON.stringify(s.people);
   if(now !== lastPeople){ lastPeople = now; drawPeople(); }
   drawAcc(s.accounts);
@@ -836,8 +839,12 @@ async function poll1(){
     // not installed: no restart (it would come back on the same old version), the error stays on screen
     if(j.action === "update"){
       if(j.rc === 0){ $("b-restart").classList.remove("hide"); restart(); }
-      else say("Cập nhật chưa thành công, tool vẫn đang ở bản v" + (ST.version || "?") +
-               ". Chụp màn hình này gửi người phụ trách tool, hoặc cài từ file zip ở mục Cập nhật.");
+      else {
+        say("Cập nhật chưa thành công, tool vẫn đang ở bản v" + (ST.version || "?") +
+            ". Chụp màn hình này gửi người phụ trách tool, hoặc cài từ file zip ở mục Cập nhật.");
+        // the reason is on the run screen (Nhập đơn): say so on the Update page as well
+        $("updMsg").textContent = "Lần cài vừa rồi chưa thành công, lý do ở màn hình chạy của mục Nhập đơn.";
+      }
     }
   }
 }

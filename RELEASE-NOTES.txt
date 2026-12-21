@@ -1,5 +1,10 @@
 Payment Tool - release notes
 
+3.4.5 (2026-12-21)
+- Update: "Tải và cài bản mới" now opens the run screen, so the download and any error are seen; a failed install also says so on the Update page.
+- Update: when the zip download from GitHub is blocked on a PC, the tool downloads the changed files one by one instead. A file held by antivirus or another program gets a few more tries; the version only changes when every tool file was written.
+- Update: the Update page shows the folder the running tool is in (a PC can have the installed copy and the folder the zip was extracted to). A failed update is reported to the tool owner with its reason.
+
 3.4.4 (2026-12-21)
 - Invoice check: valid or not now follows the check PDF (hoadon.online) only. The digital signature check on this PC no longer turns an invoice red; its result stays in the Note of log.csv. Invoices checked before are read the same way, no need to check them again.
 - Signature check on this PC: no more false "chữ ký không khớp" for signatures that write the hash name in the short form (e.g. EASYCA), for signatures that cover the whole file, and for hash algorithms the tool does not know (now "not checked" instead of invalid).
