@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.4.6 (2026-12-21)
+- Update and GitHub access work on office networks that inspect HTTPS (error CERTIFICATE_VERIFY_FAILED): the tool now trusts the certificates Windows and Edge trust (truststore, MIT), and falls back to Windows' own curl.exe.
+
 3.4.5 (2026-12-21)
 - Update: "Tải và cài bản mới" now opens the run screen, so the download and any error are seen; a failed install also says so on the Update page.
 - Update: when the zip download from GitHub is blocked on a PC, the tool downloads the changed files one by one instead. A file held by antivirus or another program gets a few more tries; the version only changes when every tool file was written.

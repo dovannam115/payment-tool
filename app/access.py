@@ -6,7 +6,7 @@
 #   "lock"        -> text of the lock screen: {"title", "lines": [...], "button", "machine_label", "user_label"}; {contact} {machine} {user}
 #                    are filled in. Missing -> the built-in English text.
 # A copy that cannot reach GitHub uses the newer ("rev") of dump\access_cache.json and app\access.json.
-import os, json, time, base64, socket, ctypes, hashlib, threading, urllib.parse, urllib.request
+import os, sys, ssl, json, time, base64, socket, ctypes, hashlib, threading, subprocess, urllib.parse, urllib.request, urllib.error
 
 APP   = os.path.dirname(os.path.abspath(__file__))
 LOCAL = os.path.join(APP, "access.json")
@@ -14,6 +14,57 @@ CACHE = os.path.join(APP, "dump", "access_cache.json")
 SALT  = "pvi-apps|"
 STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": "", "lock": {}}
 READY = threading.Event()
+sys.path.insert(0, os.path.join(APP, "vendor"))
+
+
+# ------------------------------------------------------------------ HTTPS like the browser does
+# Office networks open HTTPS and sign it again with the company's own certificate. Windows (and Edge)
+# trust it, Python's own list does not: CERTIFICATE_VERIFY_FAILED. truststore makes Python ask Windows,
+# and when that still fails curl.exe (part of Windows, checks with Windows too) fetches the file.
+_CTX = []
+
+
+def _ctx():
+    if not _CTX:
+        try:
+            import truststore
+            _CTX.append(truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        except Exception:
+            _CTX.append(ssl.create_default_context())
+    return _CTX[0]
+
+
+def _curl(url, headers, data, timeout):
+    exe = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "curl.exe")
+    if not os.path.exists(exe): raise OSError("no curl.exe on this PC")
+    cmd = [exe, "-sS", "-f", "-L", "--ssl-no-revoke", "--max-time", str(int(timeout))]
+    proxy = urllib.request.getproxies().get("https")
+    if proxy: cmd += ["--proxy", proxy]
+    for k, v in headers.items(): cmd += ["-H", "%s: %s" % (k, v)]
+    if data is not None: cmd += ["--data-binary", "@-"]
+    p = subprocess.run(cmd + [url], input=data, capture_output=True, timeout=timeout + 15,
+                       creationflags=0x08000000 if os.name == "nt" else 0)
+    if p.returncode:
+        raise OSError("curl.exe exit %d: %s" % (p.returncode, p.stderr.decode("utf-8", "replace").strip()[:200]))
+    return p.stdout
+
+
+def web(url, headers=None, data=None, timeout=25):
+    """Body of a GET (or a POST when data is given). HTTP errors (404...) raise HTTPError as usual."""
+    h = {"User-Agent": "PaymentTool"}
+    h.update(headers or {})
+    try:
+        req = urllib.request.Request(url, data=data, headers=h)
+        with urllib.request.urlopen(req, timeout=timeout, context=_ctx()) as r: return r.read()
+    except urllib.error.HTTPError:
+        raise
+    except urllib.error.URLError as ex:
+        if not isinstance(ex.reason, ssl.SSLError): raise
+        first = ex.reason
+    try:
+        return _curl(url, h, data, timeout)
+    except Exception as ex:
+        raise urllib.error.URLError("%s; %s" % (first, ex))
 
 
 def machine():
@@ -40,9 +91,9 @@ def _read(path):
 
 
 def _get(url, token, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "PaymentTool", "Cache-Control": "no-cache"})
-    if token: req.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
+    h = {"Cache-Control": "no-cache"}
+    if token: h["Authorization"] = "Bearer " + token
+    return web(url, h, timeout=timeout)
 
 
 def _remote():
@@ -79,11 +130,9 @@ def _report(j, app, ver):
     try:
         if r.get("type") == "gform":       # Google Form: field -> entry.NNN
             data = urllib.parse.urlencode({f: row.get(k, "") for k, f in (r.get("fields") or {}).items()}).encode()
-            req = urllib.request.Request(r["url"], data=data, headers={"User-Agent": "Mozilla/5.0"})
+            web(r["url"], {"User-Agent": "Mozilla/5.0"}, data, 15)
         else:                              # anything that takes a JSON POST (Power Automate HTTP trigger...)
-            req = urllib.request.Request(r["url"], data=json.dumps(row).encode("utf-8"),
-                                         headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=15).read()
+            web(r["url"], {"Content-Type": "application/json"}, json.dumps(row).encode("utf-8"), 15)
     except Exception:
         pass
 

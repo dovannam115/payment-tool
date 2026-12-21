@@ -765,9 +765,9 @@ def wanted(name):
 
 
 def http_get(url, token="", timeout=25):
-    req = urllib.request.Request(url, headers={"User-Agent": "PaymentTool", "Cache-Control": "no-cache"})
-    if token: req.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
+    h = {"Cache-Control": "no-cache"}
+    if token: h["Authorization"] = "Bearer " + token
+    return A.web(url, h, timeout=timeout)     # trusts what Windows trusts (company HTTPS inspection)
 
 
 def cmp_ver(a, b):
