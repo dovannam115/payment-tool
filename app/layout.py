@@ -161,15 +161,23 @@ def read_check_log(person):
     with open(f, encoding="utf-8-sig", newline="") as fh:
         return {r["File"]: r for r in csv.DictReader(fh) if r.get("File")}
 
+SITE_SAYS = {"hợp lệ": "VALID", "KHÔNG hợp lệ": "INVALID", "không rõ": "?"}
+
+def check_status(row):
+    """Valid or not = what the check PDF (hoadon.online) says (Nam, 21/12/2026). The signature check
+    on this PC is only in the note. Rows written before that could be INVALID/? because of the
+    signature alone: the site's word, kept in the note as "hoadon.online: ...", wins for them too."""
+    st=row.get("Status") or "?"
+    if st=="ERROR": return st
+    m=re.search(r"(?:^|; )hoadon\.online: (hợp lệ|KHÔNG hợp lệ|không rõ)(?:;|$)", row.get("Note") or "")
+    return SITE_SAYS[m.group(1)] if m else st
+
 def check_problem(row):
     """Short warning for one log row, '' if the invoice is valid and the seller is active."""
     out=[]
-    st=row.get("Status") or "?"
+    st=check_status(row)
     if st=="ERROR": return "lần kiểm tra trước bị lỗi giữa chừng, bấm Kiểm tra để chạy lại"
-    if st=="?":
-        # the reason is the first part of the note, e.g. "chữ ký số (máy): hóa đơn không có chữ ký số"
-        why=(row.get("Note") or "").split(";")[0].strip()
-        return "chưa xác định được hợp lệ" + (f" ({why[:120]})" if why else "")
+    if st=="?": return "chưa xác định được hợp lệ (tờ kiểm tra không ghi hợp lệ hay không)"
     if st!="VALID": out.append(f"hóa đơn {'không hợp lệ' if st=='INVALID' else st}")
     if row.get("Company")=="Inactive": out.append("người bán ngừng hoạt động"+(f" ({row['Tax status']})" if row.get("Tax status") else ""))
     elif row.get("Company") not in ("Active","Skipped"): out.append("chưa đọc được tình trạng MST người bán, tra tay trên tracuunnt.gdt.gov.vn")

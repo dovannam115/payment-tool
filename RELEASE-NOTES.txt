@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+3.4.4 (2026-12-21)
+- Invoice check: valid or not now follows the check PDF (hoadon.online) only. The digital signature check on this PC no longer turns an invoice red; its result stays in the Note of log.csv. Invoices checked before are read the same way, no need to check them again.
+- Signature check on this PC: no more false "chữ ký không khớp" for signatures that write the hash name in the short form (e.g. EASYCA), for signatures that cover the whole file, and for hash algorithms the tool does not know (now "not checked" instead of invalid).
+
 3.4.3 (2026-12-16)
 - The tool updates itself: a new version installs right after the tool opens, or while it sits idle (no job running, no dialog open, nobody typing for 2 minutes), then the tool reopens on its own. Data, done and people.xlsx are kept as before.
 - Invoice check: an invoice whose last check broke off (browser closed, site down) is checked again by the plain "Kiểm tra" button, no need to tick "Kiểm tra lại cả HĐ đã có". The warning now says what happened; an invoice that cannot be judged shows the reason (e.g. no digital signature).

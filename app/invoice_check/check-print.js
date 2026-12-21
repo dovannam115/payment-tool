@@ -182,17 +182,18 @@ async function onlineCheck(page, rec) {
   });
 }
 
-// read the site's verdict; the signature result from this PC (xml-sig.js) has the last word,
-// because the site says "HÓA ĐƠN HỢP LỆ" even for an XML edited after signing (tested 16/12/2026)
+// read the site's verdict = the status. The signature result from this PC (xml-sig.js) is only noted:
+// the site says "HÓA ĐƠN HỢP LỆ" even for an XML edited after signing (tested 16/12/2026), but Nam
+// chose (21/12/2026) that the check PDF alone decides, so the tool never contradicts the printed sheet.
 function onlineVerdict(text, local) {
   const line = re => (text.match(re) || [])[1]?.trim() || '';
   const site = /HÓA ĐƠN KHÔNG HỢP LỆ/i.test(text) ? 'INVALID' : /HÓA ĐƠN HỢP LỆ/i.test(text) ? 'VALID' : '?';
   const misses = [...new Set((text.match(/Không trùng [^\n\t|]+/gi) || []).map(x => x.trim()))];
   const diffs = (text.match(/^[ \t]*Có sự chênh lệch/gm) || []).length;   // not the "Không có sự chênh lệch" lines
   const taxStatus = line(/Tình trạng Doanh nghiệp:[ \t]*([^\n]*)/i);
-  let status = site;
-  if (local.state === 'INVALID' || misses.some(m => /mã số thuế người bán/i.test(m))) status = 'INVALID';
-  else if (status === 'VALID' && local.state !== 'VALID') status = '?';
+  // Nam 21/12/2026: valid or not = what the check PDF (the site) says, nothing else.
+  // The signature result from this PC only goes into the note (log.csv), it does not change the status.
+  const status = site;
   const notes = [];
   if (local.state !== 'VALID') notes.push('chữ ký số (máy): ' + local.note);
   notes.push('hoadon.online: ' + (site === 'VALID' ? 'hợp lệ' : site === 'INVALID' ? 'KHÔNG hợp lệ' : 'không rõ'));
@@ -357,4 +358,4 @@ async function main() {
 
 if (require.main === module) main().catch(e => { console.error('ERROR:', e); process.exit(1); });
 // for tests: the browser steps, without running the batch
-module.exports = { onlineCheck, printOnline, fourUp, infoFromXml };
+module.exports = { onlineCheck, printOnline, fourUp, infoFromXml, onlineVerdict };

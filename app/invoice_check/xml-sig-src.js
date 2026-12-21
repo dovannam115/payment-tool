@@ -15,11 +15,50 @@ const { SignedXml } = require('xml-crypto');
 const { DOMParser } = require('@xmldom/xmldom');
 const xpath = require('xpath');
 const { X509Certificate } = require('crypto');
+const crypto = require("crypto");
 
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const sel = (q, n) => xpath.select(q, n);
 const one = (q, n) => xpath.select1(q, n);
 const base10 = (m) => String(m || '').replace(/\D/g, '').slice(0, 10);
+
+// Some signing tools (e.g. EASYCA) write the hash name inside the RSA signature without the empty
+// "parameters" field. RFC 8017 9.2 allows both forms and Windows accepts both; OpenSSL, which
+// xml-crypto uses, only the long one, so a correct invoice came out "chữ ký không khớp" (21/12/2026).
+// When the normal check fails, open the signature with the public key and accept it only if it
+// holds exactly the SHA hash of what was signed, in the short form.
+const OID = { sha1: "06052b0e03021a", sha256: "0609608648016503040201", sha512: "0609608648016503040203" };
+const RSA = {
+  "http://www.w3.org/2000/09/xmldsig#rsa-sha1": "sha1",
+  "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256": "sha256",
+  "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512": "sha512",
+};
+function shortFormMatch(hash, material, key, sigB64) {
+  let raw;
+  try { raw = crypto.publicDecrypt({ key: crypto.createPublicKey(key), padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(String(sigB64), "base64")); }
+  catch { return false; }
+  const tlv = (tag, body) => Buffer.concat([Buffer.from([tag, body.length]), body]);
+  const digest = crypto.createHash(hash).update(material).digest();
+  return raw.equals(tlv(0x30, Buffer.concat([tlv(0x30, Buffer.from(OID[hash], "hex")), tlv(0x04, digest)])));
+}
+function acceptShortForm(sx) {
+  for (const [uri, hash] of Object.entries(RSA)) {
+    const Base = sx.SignatureAlgorithms[uri];
+    if (!Base) continue;
+    // xml-crypto sets verifySignature in the constructor, so it is wrapped there, not overridden
+    sx.SignatureAlgorithms[uri] = class extends Base {
+      constructor() {
+        super();
+        const verify = this.verifySignature;
+        this.verifySignature = (material, key, sig, ...rest) => {
+          if (typeof rest[0] === "function") return verify(material, key, sig, ...rest);
+          return verify(material, key, sig) === true || shortFormMatch(hash, material, key, sig);
+        };
+      }
+    };
+  }
+  return sx;
+}
 
 function roleOf(sig) {
   for (let n = sig.parentNode; n && n.nodeName; n = n.parentNode) {
@@ -53,7 +92,7 @@ function verifyXml(text) {
   const sigs = sel(`//*[local-name()='Signature' and namespace-uri()='${DS}']`, doc);
   if (!sigs.length) return { state: '?', note: 'hóa đơn không có chữ ký số', signers: [] };
 
-  const signers = [], problems = [];
+  const signers = [], problems = [], unsure = [];
   for (const s of sigs) {
     const role = roleOf(s);
     const who = role === 'seller' ? 'người bán' : role === 'tax' ? 'cơ quan thuế' : role === 'buyer' ? 'người mua' : 'chữ ký';
@@ -67,12 +106,14 @@ function verifyXml(text) {
     info.time = one(`string(.//*[local-name()='SigningTime'])`, s).trim();
 
     // content hash + signature value
-    const sx = new SignedXml({ publicCert: c.pem, getCertFromKeyInfo: () => null });
+    const sx = acceptShortForm(new SignedXml({ publicCert: c.pem, getCertFromKeyInfo: () => null }));
     let ok = false, why = '';
     try {
       sx.loadSignature(s);
       ok = sx.checkSignature(text);
     } catch (e) { why = e.message; }
+    // an algorithm this check does not know says nothing about the invoice: not INVALID, just not checked
+    if (!ok && /not supported/i.test(why)) { unsure.push(`${who}: kiểu chữ ký tool chưa kiểm tra được (${why.slice(0, 100)})`); continue; }
     if (!ok) {
       const refErr = (sx.getReferences?.() || []).some(r => r.validationError);
       problems.push(`${who}: ` + (refErr || /digest/i.test(why) ? 'nội dung đã bị sửa sau khi ký' : 'chữ ký không khớp' + (why ? ` (${why.slice(0, 80)})` : '')));
@@ -82,8 +123,10 @@ function verifyXml(text) {
     if (role === 'seller' && root.localName === 'HDon') {
       const id = dl?.getAttribute('Id');
       const uris = sx.getReferences().map(r => r.uri);
-      if (!dl || !id || !uris.includes('#' + id) && !uris.includes(id)) { problems.push('người bán: chữ ký không bao phần nội dung hóa đơn'); continue; }
-      if (sel(`//*[@Id='${id.replace(/'/g, '')}']`, doc).length !== 1) { problems.push('người bán: trùng Id phần nội dung (file bị chèn)'); continue; }
+      // URI="" signs the whole file, DLHDon included (only when no transform, e.g. XPath, can leave a part out)
+      const whole = sx.getReferences().some((r) => r.uri === "" && r.transforms.every((a) => /enveloped-signature$|c14n/i.test(a)));
+      if (!dl || !whole && (!id || !uris.includes("#" + id) && !uris.includes(id))) { problems.push('người bán: chữ ký không bao phần nội dung hóa đơn'); continue; }
+      if (!whole && sel(`//*[@Id='${id.replace(/'/g, '')}']`, doc).length !== 1) { problems.push('người bán: trùng Id phần nội dung (file bị chèn)'); continue; }
     }
     // the certificate was valid when it signed
     const t = info.time ? new Date(info.time.replace(/(\+\d\d:\d\d|Z)?$/, m => m || '+07:00')) : null;
@@ -99,6 +142,7 @@ function verifyXml(text) {
 
   if (root.localName === 'HDon' && !signers.some(x => x.role === 'seller')) problems.push('không có chữ ký số của người bán');
   if (problems.length) return { state: 'INVALID', note: problems.join('; '), signers };
+  if (unsure.length) return { state: "?", note: unsure.join("; "), signers };
   const parts = signers.map(x => x.role === 'tax' ? 'cơ quan thuế' : x.role === 'seller' ? 'người bán' : x.role === 'buyer' ? 'người mua' : 'khác');
   return { state: 'VALID', note: 'chữ ký số đúng, nội dung không bị sửa (' + parts.join(' + ') + ')', signers };
 }
