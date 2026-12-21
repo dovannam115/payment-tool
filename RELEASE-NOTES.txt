@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.4.7 (2026-12-21)
+- The running line across the top of the window (new version) is gone. A new version still shows as the dot next to Cập nhật, and installs by itself.
+
 3.4.6 (2026-12-21)
 - Update and GitHub access work on office networks that inspect HTTPS (error CERTIFICATE_VERIFY_FAILED): the tool now trusts the certificates Windows and Edge trust (truststore, MIT), and falls back to Windows' own curl.exe.
 
