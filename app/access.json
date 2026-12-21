@@ -1,5 +1,5 @@
 {
-  "rev": 21,
+  "rev": 22,
   "enforce": false,
   "allowed": [],
   "blocked": [
@@ -8,6 +8,9 @@
     "ea89ab860066115871a07a16b0cc27c560a1d1f0fda309f894f8016781fd1bc1",
     "02d47f21a5762657efe34180af517c434c1f7a2670a4c35891d36c9fc9d388f6"
   ],
+  "tags": {
+    "11babda4e7dce230d1cda916872ea88c7b52b9c3198a662fda0883d2af6a28d3": "hosting: pvi-connect - server KVM VPS 02"
+  },
   "contact": "Nam (namdv1@pvi.com.vn)",
   "lock": {
     "title": "Cần kích hoạt",

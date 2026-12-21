@@ -60,6 +60,8 @@
   }
   header h1{font-size:17px; margin:0; font-weight:650; white-space:nowrap}
   header .sp{flex:1}
+  .tag{font-size:12.5px; font-weight:600; color:var(--ember); border:1px solid var(--ember); border-radius:999px;
+       padding:4px 11px; white-space:nowrap; max-width:42ch; overflow:hidden; text-overflow:ellipsis}
   .wrap{flex:1; overflow:auto; padding:18px 22px 24px; display:flex; flex-direction:column; gap:14px}
   .cfgtabs{display:flex; gap:2px; padding:0 18px; border-bottom:1px solid var(--line); flex-wrap:wrap}
   .cfgtabs button{background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted);
@@ -264,6 +266,7 @@
     <button class="btn sm" onclick="open_('data')">Thư mục data</button>
     <button class="btn sm" onclick="open_('checklog')">Kết quả kiểm tra</button>
     <button class="btn sm" onclick="open_('input')">File đơn</button>
+    <div class="tag hide" id="tag"></div>
   </header>
   <!-- Cấu hình: the four lists, one tab each -->
   <div class="cfgtabs hide" id="cfgTabs">
@@ -677,6 +680,11 @@ function gate(a){
   const v = document.createElement("div"); v.id = "gate"; v.className = "veil"; v.style.zIndex = 99; v.innerHTML = b;
   document.body.appendChild(v);
 }
+// a note for this machine only ("tags" in access.json, by machine hash), top right of the window
+function showTag(a){
+  const t = (a && a.tag) || "", el = $("tag");
+  el.textContent = t; el.title = t; el.classList.toggle("hide", !t);
+}
 async function regate(){ gate(await api("/api/access?force=1")); }
 
 let lastPeople = "";
@@ -684,7 +692,7 @@ async function load(){
   const s = await api("/api/state");
   if(s.error) return;
   ST = s;
-  if(!gated){ gated = true; api("/api/access").then(gate); } else gate(s.access);
+  if(!gated){ gated = true; api("/api/access").then(a => { gate(a); showTag(a); }); } else { gate(s.access); showTag(s.access); }
   $("ver").textContent = "v" + s.version;
   $("curVer").textContent = "v" + s.version;
   // which copy is running: a PC can have the installed copy and the folder the zip was extracted to

@@ -5,6 +5,7 @@
 #   "blocked"     -> machines locked either way (one PC can be cut off before the list is enforced)
 #   "lock"        -> text of the lock screen: {"title", "lines": [...], "button", "machine_label", "user_label"}; {contact} {machine} {user}
 #                    are filled in. Missing -> the built-in English text.
+#   "tags"        -> {hash: "text"}: a note shown top right only on that machine (e.g. which server its people pay for)
 # A copy that cannot reach GitHub uses the newer ("rev") of dump\access_cache.json and app\access.json.
 import os, sys, ssl, json, time, base64, socket, ctypes, hashlib, threading, subprocess, urllib.parse, urllib.request, urllib.error
 
@@ -12,7 +13,7 @@ APP   = os.path.dirname(os.path.abspath(__file__))
 LOCAL = os.path.join(APP, "access.json")
 CACHE = os.path.join(APP, "dump", "access_cache.json")
 SALT  = "pvi-apps|"
-STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": "", "lock": {}}
+STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": "", "lock": {}, "tag": ""}
 READY = threading.Event()
 sys.path.insert(0, os.path.join(APP, "vendor"))
 
@@ -119,6 +120,8 @@ def _apply(j, source):
     STATE.update(machine=m, user=user(), contact=j.get("contact", ""), source=source,
                  enforce=bool(j.get("enforce")), lock=lock if isinstance(lock, dict) else {})
     k = key(m)
+    tags = j.get("tags")
+    STATE["tag"] = str(tags.get(k) or "") if isinstance(tags, dict) else ""
     STATE["ok"] = k not in set(j.get("blocked") or []) and (not STATE["enforce"] or k in set(j.get("allowed") or []))
 
 

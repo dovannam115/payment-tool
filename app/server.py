@@ -2,7 +2,7 @@
 # Started by "Payment Tool.bat" with pyembed\pythonw.exe (no console window).
 #   python.exe app\server.py --diag   -> same server with the log in a console (for troubleshooting)
 import os, re, sys, json, time, glob, codecs, shutil, socket, zipfile, ctypes, tempfile, threading, subprocess, webbrowser
-import io, csv, unicodedata
+import io, csv, stat, unicodedata
 import urllib.request, urllib.error
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -879,11 +879,33 @@ def fetch_files(c, job):
     return out
 
 
+def writable(path):
+    """Clear the Read-only mark of one file (a copy unzipped from a read-only place, or the folder's
+    Properties > Read-only ticked): with it no update could write the file."""
+    try:
+        if os.path.isfile(path) and not os.access(path, os.W_OK):
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    except OSError:
+        pass
+
+
+def clear_readonly():
+    """Once at start: every file of this copy the tool writes (tool files, data, done, people.xlsx)."""
+    n = 0
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", "pyembed", ".git", "__pycache__", ".edge-profile")]
+        for f in files:
+            full = os.path.join(base, f)
+            if not os.access(full, os.W_OK): writable(full); n += 1
+    if n: log("read-only mark cleared on %d file(s)" % n)
+
+
 def put_file(dst, data):
     """Write one file; a file that antivirus or another program holds for a moment gets a few more tries."""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     for i in range(4):
         try:
+            writable(dst)
             with open(dst, "wb") as f: f.write(data)
             return
         except OSError:
@@ -953,7 +975,7 @@ def update_local(zip_path, job):
                 rel = os.path.relpath(full, src)
                 dst = os.path.join(ROOT, rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy2(full, dst); n += 1; job.put("  " + rel.replace("\\", "/"))
+                put_file(dst, open(full, "rb").read()); n += 1; job.put("  " + rel.replace("\\", "/"))
         job.put("")
         if not n: raise UpdateError("The zip has no tool files in it.")
         job.put("%d file(s) updated. Restarting the tool." % n)
@@ -1471,6 +1493,7 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     A.start("Payment Tool", version())
     threading.Thread(target=rename_old_shortcut, daemon=True).start()
+    threading.Thread(target=clear_readonly, daemon=True).start()
     threading.Thread(target=lambda: (time.sleep(1.5), update_check()), daemon=True).start()
     threading.Thread(target=locked_update, daemon=True).start()
     open_ui()
