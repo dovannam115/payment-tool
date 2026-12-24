@@ -1,7 +1,8 @@
 # Run Invoice Check on data\<Ten>\*.xml -> result PDFs + log.csv in data\<Ten>\check\,
 # then rebuild data\Check_Log.xlsx (everyone: valid or not, seller still active or not).
 # Only invoices WITHOUT a check PDF yet are checked (add --all to redo everything).
-# Checks on hoadon.online (no CAPTCHA, fully automatic) + digital signature checked on this PC.
+# Checks on hoadon.online, or kiemtrahoadon.vn (M-invoice) with --site=minvoice: no CAPTCHA, fully automatic,
+# + digital signature checked on this PC.
 # --no-tax is still accepted (older UI) and changes nothing.
 # Works around Invoice Check not handling Vietnamese paths: copies XML to a temp ASCII folder, runs
 # check-print.js --pdf there, then copies CheckResults\*.pdf + log.csv back.
@@ -17,6 +18,7 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 IC      = os.path.join(APP, "invoice_check")
 IC_NODE = os.path.join(APP, "node.exe")
 IC_JS   = os.path.join(IC, "check-print.js")
+SITES   = {"hoadon": "hoadon.online", "minvoice": "kiemtrahoadon.vn (M-invoice)"}
 
 def merge_log(person, new_rows):
     """Add/replace rows of this run in data\\<person>\\check\\log.csv (keyed by XML file name)."""
@@ -44,7 +46,7 @@ def pending(person, redo=False):
         return any(f.startswith(s) and f.endswith(".pdf") for f in have)
     return [x for x in xmls if not done(x)]
 
-def check_all(people, redo=False):
+def check_all(people, redo=False, site="hoadon"):
     """ONE Invoice Check run for everybody (one browser, shared parallel pool), then split results per person.
     Temp file names get a 'NN__' prefix = person index, so equal file names of 2 people never clash."""
     todo = {p: pending(p, redo) for p in people}
@@ -60,11 +62,11 @@ def check_all(people, redo=False):
         node = IC_NODE if os.path.exists(IC_NODE) else "node"
         jobs = str(min(total, 5))
         print(f"  Checking {total} invoice(s) of {sum(1 for x in todo.values() if x)} person(s) in one run ({jobs} parallel)...")
-        print("  hoadon.online, automatic (no CAPTCHA) + digital signature checked on this PC")
+        print("  %s, automatic (no CAPTCHA) + digital signature checked on this PC" % SITES[site])
         sys.stdout.flush()
         # stdout/stderr passed on purpose: without it the child writes to its own console
         # instead of our pipe, and the UI would show none of the Invoice Check output
-        subprocess.call([node, IC_JS, tmp, "--pdf", "--jobs", jobs], cwd=IC,
+        subprocess.call([node, IC_JS, tmp, "--pdf", "--jobs", jobs, "--site", site], cwd=IC,
                         creationflags=NO_WINDOW, stdout=sys.stdout, stderr=subprocess.STDOUT)
         res = os.path.join(tmp, "CheckResults"); n = 0
         for f in os.listdir(res) if os.path.isdir(res) else []:
@@ -132,11 +134,12 @@ def main():
     if not os.path.exists(IC_JS):
         sys.exit(f"Invoice Check not found: {IC_JS}")
     args = sys.argv[1:]; redo = "--all" in args
-    args = [a for a in args if a not in ("--all", "--no-tax")]
+    site = next((a[7:] for a in args if a.startswith("--site=") and a[7:] in SITES), "hoadon")
+    args = [a for a in args if a not in ("--all", "--no-tax") and not a.startswith("--site=")]
     people = args or people_dirs()
     if not people: sys.exit("No person folder in data\\. Make one folder per person and drop the invoices in.")
     print("Invoice Check:")
-    total = check_all(people, redo)
+    total = check_all(people, redo, site)
     merge_checks(people)
     probs = write_summary()
     print(f"Done. {total} new check PDF.")

@@ -1,13 +1,13 @@
 /*
- * BATCH INVOICE CHECK & PRINT  —  hoadon.online (Mắt Bão)
+ * BATCH INVOICE CHECK & PRINT  —  hoadon.online (Mắt Bão), or kiemtrahoadon.vn (M-invoice) with --site minvoice
  * -----------------------------------------------------------------
  * For each XML in a folder: check its digital signature ON THIS PC (xml-sig.js) -> upload it to
  * hoadon.online (no CAPTCHA, fully automatic) -> PDF of the result block, printed the way the site's
  * own "In" button prints it, 4 pages per A4 sheet, nothing added -> log.csv.
  * The site says "HÓA ĐƠN HỢP LỆ" even for an XML edited after signing (tested 16/12/2026), so the
  * signature result from this PC has the last word in log.csv.
- * (kiemtrahoadon.vn, used before 2026-12, put its result page behind an M-invoice login; the tax portal
- * hoadondientu.gdt.gov.vn needs a typed CAPTCHA per invoice and was dropped in 3.4.2.)
+ * kiemtrahoadon.vn (minvoice.js) was behind a login in 12/2026, open again since 24/12/2026. The tax portal
+ * hoadondientu.gdt.gov.vn needs a typed CAPTCHA per invoice and was dropped in 3.4.2.
  *
  * Usage:
  *   node check-print.js                              (ask printer + folder)
@@ -21,6 +21,7 @@ const { chromium } = require('playwright-core'); // core = no browser download; 
 const { execFileSync } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 const { verifyXml } = require('./xml-sig');       // offline signature check (bundled, no install)
+const { checkMinvoice } = require('./minvoice');  // the other site, --site minvoice
 const readline = require('readline');
 const path = require('path');
 const os = require('os');
@@ -85,11 +86,12 @@ function drawBar(label, done, total) {
 }
 
 function parseArgs() {
-  const a = process.argv.slice(2), o = { folder: null, printer: null, pdf: false, jobs: 5, jobsSet: false, simplex: false };
+  const a = process.argv.slice(2), o = { folder: null, printer: null, pdf: false, jobs: 5, jobsSet: false, simplex: false, site: 'hoadon' };
   for (let i = 0; i < a.length; i++) {
     if (a[i] === '--pdf') o.pdf = true;
     else if (a[i] === '--simplex') o.simplex = true;           // 1-sided (default is 2-sided)
     else if (a[i] === '--printer') o.printer = a[++i];
+    else if (a[i] === '--site') o.site = a[++i] === 'minvoice' ? 'minvoice' : 'hoadon';
     else if (a[i] === '--jobs') { o.jobs = parseInt(a[++i], 10) || 5; o.jobsSet = true; }
     else if (!a[i].startsWith('--')) o.folder = a[i];
   }
@@ -267,7 +269,8 @@ async function main() {
   const opt = parseArgs();
   const printer = choosePrinter(opt);
   console.log(`> Mode: ${printer.mode === 'pdf' ? 'export PDF' : 'print -> ' + printer.name}`);
-  console.log('> Kiểm tra qua hoadon.online + chữ ký số trên máy: chạy tự động, không captcha');
+  const minvoice = opt.site === 'minvoice';
+  console.log(`> Kiểm tra qua ${minvoice ? 'kiemtrahoadon.vn (M-invoice)' : 'hoadon.online'} + chữ ký số trên máy: chạy tự động, không captcha`);
 
   // 1) pick folder first
   let folder = opt.folder;
@@ -284,7 +287,7 @@ async function main() {
     const n = parseInt(await ask('Files in parallel? (5-10 recommended, Enter=5): '), 10);
     if (n >= 1) opt.jobs = n;
   }
-  opt.jobs = Math.max(1, Math.min(opt.jobs, 10, files.length));
+  opt.jobs = Math.max(1, Math.min(opt.jobs, minvoice ? 3 : 10, files.length));   // M-invoice throttles its tax lookup above 3
   console.log(`> Parallel: ${opt.jobs}`);
 
   const outDir = path.join(folder, 'CheckResults');
@@ -323,8 +326,11 @@ async function main() {
   let done = 0;
   drawBar('Check ', 0, files.length);
   await runPool(results, async (rec, i, slot) => {
-    if (!pages[slot]) pages[slot] = await ctx.newPage();
-    await checkOnline(ctx, pages[slot], rec, printer, outDir);
+    if (minvoice) await checkMinvoice(ctx, rec, printer, outDir, companyState);
+    else {
+      if (!pages[slot]) pages[slot] = await ctx.newPage();
+      await checkOnline(ctx, pages[slot], rec, printer, outDir);
+    }
     done++;
     drawBar('Check ', done, files.length);
   }, opt.jobs);

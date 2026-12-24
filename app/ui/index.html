@@ -232,6 +232,11 @@
   .ptab input:focus{outline:none; border-color:var(--line2); background:var(--bg)}
   .ptab tr.chg input{color:var(--ember-lit)}
   .accrow{display:flex; gap:7px; align-items:center}
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; align-self:flex-start}
+  .seg button{background:none; border:0; color:var(--muted); font:inherit; font-size:12.5px; padding:5px 11px; cursor:pointer}
+  .seg button + button{border-left:1px solid var(--line)}
+  .seg button:hover{color:var(--fg)}
+  .seg button.on{background:var(--ember); color:#fff}
   .accrow select{flex:1 1 auto; min-width:0; padding:5px 9px; cursor:pointer; color-scheme:dark}
   select.inp option{background:var(--card); color:var(--fg)}
   #accRows{display:flex; flex-direction:column; gap:8px}
@@ -281,6 +286,10 @@
     <div class="steps">
       <div class="card step">
         <div><div class="no">Bước 1</div><h2>Kiểm tra hóa đơn</h2></div>
+        <div class="seg" id="site" title="Trang dùng để kiểm tra. Trang này lỗi thì chuyển sang trang kia">
+          <button data-s="hoadon" onclick="setSite('hoadon')">hoadon.online</button>
+          <button data-s="minvoice" onclick="setSite('minvoice')">M-invoice</button>
+        </div>
         <div class="act">
           <button class="btn pri" id="b-check" onclick="run('check')">Kiểm tra</button>
           <label class="ck"><input type="checkbox" id="redo"> Kiểm tra lại cả HĐ đã có</label>
@@ -735,7 +744,7 @@ async function run(action, extra){
     if(late.length && !confirm("Ngày đề nghị " + dmy($("rdate").value) + " sớm hơn ngày hóa đơn:\n\n" +
         late.join("\n") + "\n\nVẫn điền đơn với ngày này?")) return;
   }
-  const body = Object.assign({action, names, redo: $("redo").checked,
+  const body = Object.assign({action, names, redo: $("redo").checked, site: SITE,
                               kind: $("kind").value, month: $("month").value, date: $("rdate").value}, extra || {});
   $("out").textContent = "";
   since = 0;
@@ -743,6 +752,14 @@ async function run(action, extra){
   if(r.error){ say("Không chạy được: " + r.error); return; }
   startPoll(LABELS[action] || action);
 }
+// the check site on Bước 1 (hoadon.online or M-invoice) is remembered on this PC
+let SITE = "hoadon";
+function setSite(s){
+  SITE = s === "minvoice" ? s : "hoadon";
+  document.querySelectorAll("#site button").forEach(b => b.classList.toggle("on", b.dataset.s === SITE));
+  try{ localStorage.setItem("pt_site", SITE); }catch(e){}
+}
+(function(){ let s = ""; try{ s = localStorage.getItem("pt_site"); }catch(e){} setSite(s); })();
 // "Loại đơn" on Bước 2 is remembered on this PC (Thanh toán when nothing is saved)
 function saveKind(){ try{ localStorage.setItem("pt_kind", $("kind").value); }catch(e){} }
 (function(){ try{ const k = localStorage.getItem("pt_kind"); if(k === "hoan_ung" || k === "thanh_toan") $("kind").value = k; }catch(e){} })();

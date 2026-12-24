@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.4.14 (2026-12-24)
+- Invoice check: a switch on Bước 1 picks the site, hoadon.online (default) or M-invoice (kiemtrahoadon.vn, open without a login again). The choice is remembered on each PC. Invoices already checked keep their result; tick "Kiểm tra lại cả HĐ đã có" to check them on the other site.
+
 3.4.13 (2026-12-24)
 - Invoice check: each person's check folder also gets _All.pdf, every check result of that person in one file, to print in one go. It is made again on every "Kiểm tra" (also when there is nothing new to check) and when an invoice is removed.
 - _All.pdf is never sent to the portal.
