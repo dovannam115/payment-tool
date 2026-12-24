@@ -91,8 +91,7 @@ def save_list(kind, names):
 
 def import_list(kind, data):
     """An Excel list replaces the saved one. The header row ('Tên khách hàng' / 'Tên sản phẩm') may sit a few
-    rows down. Customers keep only the rows whose 'Mã n.khách TĐ' is TN, the filter of the sample file,
-    and whose name holds 'công ty' (allowed)."""
+    rows down. Customers: every row whose name holds 'công ty' (allowed), whatever its 'Mã n.khách TĐ'."""
     from openpyxl import load_workbook
     col = LISTS[kind][1]
     ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
@@ -102,9 +101,8 @@ def import_list(kind, data):
         if col in hdr: break
     else:
         raise ValueError("Không thấy cột '%s' trong file" % col)
-    ni = hdr.index(col); gi = hdr.index("Mã n.khách TĐ") if kind == "cust" and "Mã n.khách TĐ" in hdr else None
-    names = [r[ni] for r in rows[h + 1:] if r and len(r) > ni and r[ni]
-             and (gi is None or str(r[gi] or "").strip().upper() == "TN")]
+    ni = hdr.index(col)
+    names = [r[ni] for r in rows[h + 1:] if r and len(r) > ni and r[ni]]
     if not clean(names): raise ValueError("Không có dòng nào trong cột '%s'" % col)
     if not any(allowed(kind, n) for n in clean(names)): raise ValueError("Không có tên nào có chữ Công ty")
     return save_list(kind, names)
