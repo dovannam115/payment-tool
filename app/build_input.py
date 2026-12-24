@@ -1,13 +1,13 @@
 # Build data\Request_Input.xlsx for fill_don.js: one row (= one request) per folder data\<Ho ten>\.
 # File rules are in layout.py (XML + same-name PDF = invoice, other PDF = to trinh, check\ = check PDF).
-import sys, os, re, glob, calendar
+import sys, os, re, calendar
 from datetime import date
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 try: sys.stdout.reconfigure(encoding="utf-8")
 except Exception: pass
 
-from layout import DATA, PEOPLE, people_dirs, scan_full, read_check_log, check_problem
+from layout import DATA, PEOPLE, people_dirs, scan_full, read_check_log, check_problem, check_files
 NAVY="183665"
 
 def load_people():
@@ -78,10 +78,8 @@ def main():
     for name,invs,tt in groups:
         xmls=";".join(rel(i["xml"]) for i in invs)
         pdfs=";".join(rel(i["pdf"]) for i in invs)
-        # Check PDF = EVERY PDF in data\<name>\check\ (any file name): same-name ones first in invoice order, then the rest
-        all_c=sorted(glob.glob(os.path.join(DATA,name,"check","*.pdf")))
-        first=[i["check"] for i in invs if i["check"]]
-        check_list=first+[c for c in all_c if c not in first]
+        # Check PDF = EVERY PDF in data\<name>\check\ (any file name) but _All.pdf, which is only for printing
+        check_list=check_files(name, invs)
         checks=";".join(rel(c) for c in check_list)
         miss_c=[] if len(check_list)>=len(invs) else [f"{len(check_list)} check PDF for {len(invs)} invoice(s)"]
         miss_p=[i["stem"] for i in invs if not i["pdf"]]
@@ -144,7 +142,7 @@ def main():
      ["Hinh_Thuc_Thanh_Toan","Loại đơn Thanh toán: Chuyển khoản. Loại đơn Hoàn ứng: Thanh toán công nợ (chọn ở Bước 2)."],
      ["Loai_Chuyen_Khoan","Nội địa | Quốc tế (chỉ khi Chuyển khoản)."],
      ["Ngan_Hang / So_Tai_Khoan","Tự lấy từ people.xlsx theo tên. Trống = người này chưa có trong people.xlsx."],
-     ["XML_HoaDon / HoaDon_PDF / Check_PDF","Tool tự ghép theo mã hóa đơn. Trống = thiếu file (xem log). Check_PDF = MỌI file PDF trong thư mục check (tên gì cũng được). FILE ĐÍNH KÈM chính = tờ trình + Check_PDF; HoaDon_PDF đính vào nút Sửa từng dòng hóa đơn."],
+     ["XML_HoaDon / HoaDon_PDF / Check_PDF","Tool tự ghép theo mã hóa đơn. Trống = thiếu file (xem log). Check_PDF = MỌI file PDF trong thư mục check (tên gì cũng được), trừ _All.pdf (file ghép để in). FILE ĐÍNH KÈM chính = tờ trình + Check_PDF; HoaDon_PDF đính vào nút Sửa từng dòng hóa đơn."],
      ["ToTrinh_PDF","Tờ trình nguồn của phòng: thả PDF vào cùng thư mục người đó (tên khác hóa đơn), tool tự đính vào FILE ĐÍNH KÈM."],[""],
      ["Chưa muốn nộp người nào: chuyển thư mục người đó vào data\\_hold\\ (thư mục bắt đầu bằng _ được bỏ qua)."],
     ]: hd.append(ln)

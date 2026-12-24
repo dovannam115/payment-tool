@@ -6,6 +6,7 @@
 #                           like an invoice but fits no XML is "stray" (warned, never sent as to trinh);
 #                           any other PDF -> to trinh nguon
 #       check\*.pdf         invoice-check result (made by check_invoices.py)
+#       check\_All.pdf      all of them in one file, to print; NEVER sent to the portal
 #   data\_<name>\           folders starting with "_" are skipped (e.g. _hold = not this batch)
 #   data\Request_Input.xlsx one row per person (made by build_input.py)
 #   done\YYYY-MM\<Ho ten>\  people already saved on the portal (moved by archive_done.py)
@@ -97,6 +98,46 @@ def pdf_fits(iv, txt):
 
 def _stem(p): return os.path.splitext(os.path.basename(p))[0]
 
+ALL_PDF = "_All.pdf"
+
+def is_all(path):
+    """check\\_All.pdf (or _All_2.pdf, the name a second copy gets in done\\): for printing, never sent to the portal."""
+    return bool(re.fullmatch(r"_all(_\d+)?\.pdf", os.path.basename(path).lower()))
+
+def check_files(person, invs):
+    """Every check result of a person (any file name) without _All.pdf: same-name ones first in invoice
+    order, then the rest. This is what goes to the portal, and what _All.pdf is made of."""
+    first=[i["check"] for i in invs if i["check"]]
+    rest=sorted(glob.glob(os.path.join(DATA, person, "check", "*.pdf")))
+    return first+[c for c in rest if c not in first and not is_all(c)]
+
+def make_all(person):
+    """Write check\\_All.pdf again from the check results there now. Returns (files merged, [files that could
+    not be read]); without any check result an old _All.pdf is removed. Raises when it cannot be written."""
+    files=check_files(person, scan(person)[0])
+    out=os.path.join(DATA, person, "check", ALL_PDF)
+    if not files:
+        if os.path.exists(out): os.remove(out)
+        return 0, []
+    if not pypdf: raise RuntimeError("pypdf is missing")
+    w=pypdf.PdfWriter(); n=0; bad=[]
+    for f in files:
+        try: pages=list(pypdf.PdfReader(f).pages)
+        except Exception: pages=[]
+        if not pages: bad.append(os.path.basename(f)); continue
+        for pg in pages: w.add_page(pg)
+        # printed 2-sided, the next invoice starts on a new sheet (same rule as Invoice Check)
+        if len(pages)>1 and len(pages)%2: w.add_blank_page(pages[-1].mediabox.width, pages[-1].mediabox.height)
+        n+=1
+    if not n: return 0, bad
+    tmp=out+".tmp"
+    try:
+        with open(tmp, "wb") as fh: w.write(fh)
+        os.replace(tmp, out)
+    finally:
+        if os.path.exists(tmp): os.remove(tmp)
+    return n, bad
+
 def scan(person):
     """Classify one person's folder -> invoices (xml + pdf + check) and to trinh PDFs."""
     r=scan_full(person)
@@ -109,6 +150,7 @@ def scan_full(person):
     pdir=os.path.join(DATA, person)
     xmls=sorted(glob.glob(os.path.join(pdir,"*.xml")))
     pdfs={_stem(p).lower():p for p in sorted(glob.glob(os.path.join(pdir,"*.pdf")))}
+    merged=[pdfs.pop(k) for k in list(pdfs) if is_all(pdfs[k])]     # an _All.pdf put here is no to trinh
     checks={_stem(p).lower():p for p in glob.glob(os.path.join(pdir,"check","*.pdf"))}
     invs=[]
     for xp in xmls:
@@ -129,7 +171,7 @@ def scan_full(person):
         if iv["pdf"]: continue
         hit=[k for k in pdfs if pdf_fits(iv, text[k])]
         if len(hit)==1: iv["pdf"]=pdfs.pop(hit[0]); iv["paired"]="content"
-    stray, misplaced, totrinh=[], [], []
+    stray, misplaced, totrinh=[], merged, []
     for k,p in sorted(pdfs.items(), key=lambda kv: kv[1]):
         kind=pdf_kind(text.get(k,""))
         (stray if kind=="invoice" else misplaced if kind=="check" else totrinh).append(p)

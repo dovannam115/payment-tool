@@ -9,7 +9,7 @@ from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from layout import (APP, ROOT, DATA, DONE, PEOPLE, people_dirs, scan_full, read_check_log, check_problem,
-                    done_names, pdf_text, pdf_kind)
+                    done_names, pdf_text, pdf_kind, is_all, make_all)
 import access as A
 import slip as SL
 
@@ -447,7 +447,7 @@ def person_rows():
         logrows = read_check_log(name)
         cdir = os.path.join(DATA, name, "check")
         have = [f.lower() for f in os.listdir(cdir)] if os.path.isdir(cdir) else []
-        checks = len([f for f in have if f.endswith(".pdf")])
+        checks = len([f for f in have if f.endswith(".pdf") and not is_all(f)])
         # same rule as check_invoices.pending(): in log.csv, or a check PDF whose name starts
         # with the invoice name (people rename them to ...-044check.pdf)
         def is_checked(iv):
@@ -549,6 +549,7 @@ def save_one(person, fname, data, sub=""):
     ext = os.path.splitext(base)[1].lower()
     if ext not in (".xml", ".pdf") or base.startswith(("~$", ".")):
         return {"skipped": base, "note": "không phải XML/PDF"}
+    if is_all(base): return {"skipped": base, "note": "file ghép để in, tool tự tạo lại khi Kiểm tra"}
     # an invoice (XML, invoice PDF, check result) already in done\ was sent before -> skip it;
     # a tờ trình is reused batch after batch, so it is always taken
     done = base.lower() in done_names(person)
@@ -631,6 +632,9 @@ def remove_files(name, paths):
             failed.append("%s (%s)" % (os.path.basename(full), ex))
     gone = {os.path.basename(r) for r in moved if os.sep not in r and r.lower().endswith(".xml")}
     if gone: drop_check_rows(name, gone)
+    if any(r.lower().startswith("check" + os.sep) for r in moved):      # _All.pdf without the removed one
+        try: make_all(name)
+        except Exception as ex: log("_All.pdf %s: %r" % (name, ex))
     log("removed %s: %s -> %s" % (name, ", ".join(moved), dest))
     if failed: return {"error": "Không chuyển được (file đang mở?): " + "; ".join(failed), "moved": moved}
     return {"ok": True, "moved": moved, "trash": dest}

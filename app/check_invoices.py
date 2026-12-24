@@ -8,7 +8,7 @@
 import sys, os, csv, glob, shutil, tempfile, subprocess
 try: sys.stdout.reconfigure(encoding="utf-8")
 except Exception: pass
-from layout import APP, DATA, LOG_COLS, people_dirs, read_check_log, check_problem
+from layout import APP, DATA, LOG_COLS, ALL_PDF, people_dirs, read_check_log, check_problem, make_all
 
 # the UI runs this with no console of its own; without this flag node would open one
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -91,6 +91,15 @@ def check_all(people, redo=False):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+def merge_checks(people):
+    """data\\<person>\\check\\_All.pdf: every check result of that person in one file, to print in one go."""
+    for p in people:
+        try: n, bad = make_all(p)
+        except PermissionError: print(f"  (!) {p}: close {ALL_PDF}, then run again to refresh it."); continue
+        except Exception as ex: print(f"  (!) {p}: {ALL_PDF} not made: {ex}"); continue
+        if n: print(f"  {p}: {n} check PDF -> data\\{p}\\check\\{ALL_PDF} (to print, not sent to the portal)")
+        for b in bad: print(f"  (!) {p}: {b} cannot be read, not in {ALL_PDF}")
+
 def write_summary():
     """data\\Check_Log.xlsx: one row per invoice for everyone in data\\, problem rows in red."""
     from openpyxl import Workbook
@@ -128,6 +137,7 @@ def main():
     if not people: sys.exit("No person folder in data\\. Make one folder per person and drop the invoices in.")
     print("Invoice Check:")
     total = check_all(people, redo)
+    merge_checks(people)
     probs = write_summary()
     print(f"Done. {total} new check PDF.")
     if probs:

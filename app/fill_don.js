@@ -347,7 +347,9 @@ function label(d){ const f=d.fields||{}; const n=(d.xml||[]).length;
     // every PDF in the person's check\ folder (any name), minus the ones of invoices the portal rejected
     const skipStems=(d.invoices||[]).filter(iv=>iv.skipped).map(iv=>iv.stem.toLowerCase());
     const checkFiles=(d.checks||[]).filter(c=>!skipStems.some(st=>path.basename(c).toLowerCase().startsWith(st)));
-    const fileAttachs=[...(d.totrinh||[]), ...checkFiles];
+    // check\_All.pdf (all check results in one file, for printing) never goes to the portal
+    const isAll=f=>/^_all(_\d+)?\.pdf$/i.test(path.basename(f));
+    const fileAttachs=[...(d.totrinh||[]), ...checkFiles].filter(f=>!isAll(f));
     if(fileAttachs.length) rep.push(await T("file attach", ()=>attach(page,fileAttachs)) + ` (${(d.totrinh||[]).length} to-trinh + ${checkFiles.length} check)`);
     if(d.invoices && d.invoices.length) rep.push(await T("invoice rows", ()=>editRows(page,d.invoices,F.Ten_Hang_Hoa||"Ăn uống")));
     }
