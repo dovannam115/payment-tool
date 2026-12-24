@@ -1139,7 +1139,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/list":
             k = d.get("k")
             if k not in SL.LISTS or not isinstance(d.get("items"), list): return self.json({"error": "bad request"}, 400)
-            try: return self.json({"items": SL.save_list(k, d["items"])})
+            try: return self.json({"items": SL.save_list(k, d["items"]),
+                                   "skipped": [n for n in SL.clean(d["items"]) if not SL.allowed(k, n)]})
             except Exception as ex:
                 log("list save: %r" % ex); return self.json({"error": str(ex)}, 500)
         if p == "/api/slips":

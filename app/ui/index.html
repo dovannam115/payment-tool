@@ -1448,7 +1448,8 @@ const lstDirty = () => LK && JSON.stringify(LST) !== LST0;
 // what "Nạp từ Excel" expects, same rules as slip.import_list
 const LNOTE = {
   cust: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên khách hàng</b> (dòng tiêu đề nằm trong 15 dòng đầu). ' +
-        'Nếu file có cột <b>Mã n.khách TĐ</b> thì chỉ lấy các dòng có mã TN. Danh sách nạp vào thay toàn bộ danh sách đang có.',
+        'Nếu file có cột <b>Mã n.khách TĐ</b> thì chỉ lấy các dòng có mã TN. ' +
+        'Danh sách chỉ giữ khách hàng có chữ <b>Công ty</b> trong tên. Danh sách nạp vào thay toàn bộ danh sách đang có.',
   prod: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên sản phẩm</b> (dòng tiêu đề nằm trong 15 dòng đầu). Danh sách nạp vào thay toàn bộ danh sách đang có.',
   dept: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên phòng</b> (dòng tiêu đề nằm trong 15 dòng đầu). Danh sách nạp vào thay toàn bộ danh sách đang có.'
 };
@@ -1480,7 +1481,9 @@ async function saveLst(){
   const r = await api("/api/list", {k: LK, items: LST});
   if(r.error){ $("lmsg").innerHTML = '<div class="e">' + esc(r.error) + '</div>'; return; }
   LST = r.items.slice(); LST0 = JSON.stringify(LST); drawLst();
-  $("lmsg").textContent = "Đã lưu " + LST.length.toLocaleString("vi-VN") + " dòng.";
+  const sk = r.skipped || [];
+  $("lmsg").textContent = "Đã lưu " + LST.length.toLocaleString("vi-VN") + " dòng." +
+    (sk.length ? " Bỏ " + sk.length + " tên không có chữ Công ty: " + sk.slice(0, 5).join("; ") + (sk.length > 5 ? "..." : "") : "");
 }
 $("lpick").onchange = async () => {
   const f = $("lpick").files[0]; $("lpick").value = ""; if(!f) return;

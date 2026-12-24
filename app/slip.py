@@ -66,16 +66,22 @@ def clean(names):
     return out
 
 
+def allowed(kind, name):
+    """Customers are companies only: the name must hold the words 'công ty', in any case."""
+    return kind != "cust" or "công ty" in unicodedata.normalize("NFC", name).casefold()
+
+
 def get_list(kind):
-    """The customer list starts empty (imported per machine); products and departments start from the built-in lists."""
+    """The customer list starts empty (imported per machine); products and departments start from the built-in lists.
+    A customer list saved before 3.4.10 still holds other names (banks, persons...): they are left out here."""
     try:
-        with open(LISTS[kind][0], encoding="utf-8") as f: return json.load(f)
+        with open(LISTS[kind][0], encoding="utf-8") as f: return [n for n in json.load(f) if allowed(kind, n)]
     except Exception:
         return list(DEFAULTS.get(kind, []))
 
 
 def save_list(kind, names):
-    names = clean(names)
+    names = [n for n in clean(names) if allowed(kind, n)]
     os.makedirs(DUMP, exist_ok=True)
     tmp = LISTS[kind][0] + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: json.dump(names, f, ensure_ascii=False)
@@ -85,7 +91,8 @@ def save_list(kind, names):
 
 def import_list(kind, data):
     """An Excel list replaces the saved one. The header row ('Tên khách hàng' / 'Tên sản phẩm') may sit a few
-    rows down. Customers keep only the rows whose 'Mã n.khách TĐ' is TN, the filter of the sample file."""
+    rows down. Customers keep only the rows whose 'Mã n.khách TĐ' is TN, the filter of the sample file,
+    and whose name holds 'công ty' (allowed)."""
     from openpyxl import load_workbook
     col = LISTS[kind][1]
     ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
@@ -99,6 +106,7 @@ def import_list(kind, data):
     names = [r[ni] for r in rows[h + 1:] if r and len(r) > ni and r[ni]
              and (gi is None or str(r[gi] or "").strip().upper() == "TN")]
     if not clean(names): raise ValueError("Không có dòng nào trong cột '%s'" % col)
+    if not any(allowed(kind, n) for n in clean(names)): raise ValueError("Không có tên nào có chữ Công ty")
     return save_list(kind, names)
 
 
