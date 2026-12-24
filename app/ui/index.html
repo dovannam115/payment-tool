@@ -1382,12 +1382,15 @@ for(const id of ["fpick", "dpick"]){
 
 /* ---------- people list (people.xlsx) ---------- */
 let PPL = [], PPL0 = "";
-const pplDirty = () => JSON.stringify(PPL.map(r => [r.ten, r.ngan_hang, r.so_tk, r.ma])) !== PPL0;
+// what counts as a change: rows left blank after "Thêm" do not
+const pplKey = () => JSON.stringify(PPL.map(r => [r.ten, r.ngan_hang, r.so_tk, r.ma]).filter(r => r.some(x => String(x || "").trim())));
+const pplDirty = () => pplKey() !== PPL0;
 async function loadPpl(){
+  PPL0 = pplKey();                                     // nothing is "unsaved" while the list is still loading
   const r = await api("/api/people");
   if(r.error){ $("pmsg").textContent = r.error; return; }
   PPL = r.rows.map(x => ({...x}));
-  PPL0 = JSON.stringify(PPL.map(r => [r.ten, r.ngan_hang, r.so_tk, r.ma]));
+  PPL0 = pplKey();
   $("pmsg").textContent = "";
   drawPpl();
 }
@@ -1444,7 +1447,8 @@ async function savePpl(){
 const LKIND = {cust: ["Tên khách hàng", " khách hàng"], prod: ["Tên sản phẩm", " sản phẩm"], dept: ["Tên phòng (in lên tờ trình, ví dụ Phòng Kinh doanh)", " phòng"]};
 const LSHOW = 300;                                     // 1,700 customers: show a page, the search finds the rest
 let LK = "", LST = [], LST0 = "";
-const lstDirty = () => LK && JSON.stringify(LST) !== LST0;
+const lstKey = () => JSON.stringify(LST.filter(n => String(n || "").trim()));
+const lstDirty = () => LK && lstKey() !== LST0;
 // what "Nạp từ Excel" expects, same rules as slip.import_list
 const LNOTE = {
   cust: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên khách hàng</b> (dòng tiêu đề nằm trong 15 dòng đầu). ' +
@@ -1453,12 +1457,13 @@ const LNOTE = {
   dept: 'Nạp từ Excel: file .xlsx phải có cột <b>Tên phòng</b> (dòng tiêu đề nằm trong 15 dòng đầu). Danh sách nạp vào thay toàn bộ danh sách đang có.'
 };
 async function loadLst(k){
-  LK = k; $("lq").value = ""; $("lmsg").textContent = "";
+  LK = k; LST0 = lstKey(); $("lq").value = ""; $("lmsg").textContent = "";
   $("lhead").textContent = LKIND[k][0];
   $("lnote").innerHTML = LNOTE[k] || "";
   const r = await api("/api/list?k=" + k);
+  if(LK !== k) return;                                 // another tab was opened meanwhile: this list is not for it
   if(r.error){ $("lmsg").textContent = r.error; return; }
-  LST = r.items.slice(); LST0 = JSON.stringify(LST);
+  LST = r.items.slice(); LST0 = lstKey();
   drawLst();
 }
 function drawLst(){
@@ -1479,7 +1484,7 @@ function addLst(){ $("lq").value = ""; LST.unshift(""); drawLst(); const f = $("
 async function saveLst(){
   const r = await api("/api/list", {k: LK, items: LST});
   if(r.error){ $("lmsg").innerHTML = '<div class="e">' + esc(r.error) + '</div>'; return; }
-  LST = r.items.slice(); LST0 = JSON.stringify(LST); drawLst();
+  LST = r.items.slice(); LST0 = lstKey(); drawLst();
   const sk = r.skipped || [];
   $("lmsg").textContent = "Đã lưu " + LST.length.toLocaleString("vi-VN") + " dòng." +
     (sk.length ? " Bỏ " + sk.length + " tên không có chữ Công ty: " + sk.slice(0, 5).join("; ") + (sk.length > 5 ? "..." : "") : "");
@@ -1492,7 +1497,7 @@ $("lpick").onchange = async () => {
   try { r = await (await fetch("/api/list/import?k=" + LK, {method:"POST", headers:{"X-Token":T}, body: await f.arrayBuffer()})).json(); }
   catch(e){ r = {error: "không gửi được file"}; }
   if(r.error){ $("lmsg").innerHTML = '<div class="e">' + esc(r.error) + '</div>'; return; }
-  LST = r.items.slice(); LST0 = JSON.stringify(LST); drawLst();
+  LST = r.items.slice(); LST0 = lstKey(); drawLst();
   $("lmsg").textContent = "Đã nạp " + r.count.toLocaleString("vi-VN") + " dòng từ " + f.name + ".";
 };
 

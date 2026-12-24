@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+3.4.12 (2026-12-24)
+- Cấu hình: "Danh sách người chưa lưu. Bỏ thay đổi?" (and the same question for customers, products, departments) no longer comes up when nothing was changed. It came up when leaving the page before its list had loaded. It is asked only for a real edit that was not saved.
+- Cấu hình: switching tabs quickly no longer shows one list (e.g. customers) under another tab (e.g. products).
+
 3.4.11 (2026-12-24)
 - Customer list from Excel: every customer in the file with "Công ty" in the name is taken. The extra filter on "Mã n.khách TĐ" = TN is gone (it left out a few companies).
 
