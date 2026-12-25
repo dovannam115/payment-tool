@@ -13,6 +13,8 @@ import os, sys, ssl, json, time, base64, socket, ctypes, hashlib, threading, sub
 APP   = os.path.dirname(os.path.abspath(__file__))
 LOCAL = os.path.join(APP, "access.json")
 CACHE = os.path.join(APP, "dump", "access_cache.json")
+QUEUE = os.path.join(APP, "dump", "pay_queue.json")     # payment rows not sent yet (see pay)
+QLOCK, SLOCK = threading.Lock(), threading.Lock()       # the file; one sender at a time
 SALT  = "pvi-apps|"
 STATE = {"ok": True, "enforce": False, "machine": "", "user": "", "contact": "", "source": "", "lock": {}, "tag": ""}
 READY = threading.Event()
@@ -127,19 +129,24 @@ def _apply(j, source):
     STATE["ok"] = k not in set(j.get("blocked") or []) and (not STATE["enforce"] or k in set(j.get("allowed") or []))
 
 
+def _row(app, ver, name=None):
+    return {"machine": STATE["machine"], "user": STATE["user"], "name": user(3) if name is None else name, "app": app,
+            "version": ver, "allowed": "yes" if STATE["ok"] else "no", "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+
+
+def _send(r, row):
+    if r.get("type") == "gform":       # Google Form: field -> entry.NNN
+        data = urllib.parse.urlencode({f: row.get(k, "") for k, f in (r.get("fields") or {}).items()}).encode()
+        web(r["url"], {"User-Agent": "Mozilla/5.0"}, data, 15)
+    else:                              # anything that takes a JSON POST (Power Automate HTTP trigger...)
+        web(r["url"], {"Content-Type": "application/json"}, json.dumps(row).encode("utf-8"), 15)
+
+
 def _report(j, app, ver):
     r = j.get("report") or {}
     if not r.get("url"): return
-    row = {"machine": STATE["machine"], "user": STATE["user"], "name": user(3), "app": app,
-           "version": ver, "allowed": "yes" if STATE["ok"] else "no", "time": time.strftime("%Y-%m-%d %H:%M:%S")}
-    try:
-        if r.get("type") == "gform":       # Google Form: field -> entry.NNN
-            data = urllib.parse.urlencode({f: row.get(k, "") for k, f in (r.get("fields") or {}).items()}).encode()
-            web(r["url"], {"User-Agent": "Mozilla/5.0"}, data, 15)
-        else:                              # anything that takes a JSON POST (Power Automate HTTP trigger...)
-            web(r["url"], {"Content-Type": "application/json"}, json.dumps(row).encode("utf-8"), 15)
-    except Exception:
-        pass
+    try: _send(r, _row(app, ver))
+    except Exception: pass
 
 
 def report(app, ver):
@@ -147,6 +154,42 @@ def report(app, ver):
     have = [x for x in (_read(CACHE), _read(LOCAL)) if x]
     j = max(have, key=lambda h: h.get("rev", 0)) if have else {}
     threading.Thread(target=_report, args=(j, app, ver), daemon=True).start()
+
+
+def pay(step, ver, person, amount, invoices, note=""):
+    """One row in the owner's report per person and click on "Điền đơn" (step): which PC, for whom, how much. Kept in
+    dump\\pay_queue.json until it is sent, so a PC that is offline for a while loses nothing."""
+    row = dict(_row("Payment Tool - " + step, ver, ""), person=person, amount=int(amount), invoices=int(invoices),
+               note=note, at=time.time())
+    with QLOCK:
+        _keep((_read(QUEUE) or []) + [row])
+    threading.Thread(target=flush, daemon=True).start()
+
+
+def _keep(rows):
+    os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+    with open(QUEUE + ".tmp", "w", encoding="utf-8") as f: json.dump(rows, f, ensure_ascii=False)
+    os.replace(QUEUE + ".tmp", QUEUE)
+
+
+def flush():
+    """Send the waiting payment rows, oldest first. The first one that fails stops it: tried again later."""
+    with SLOCK:
+        have = [x for x in (_read(CACHE), _read(LOCAL)) if x]
+        r = (max(have, key=lambda h: h.get("rev", 0)) if have else {}).get("report") or {}
+        if not r.get("url"): return
+        while True:
+            with QLOCK: rows = _read(QUEUE) or []
+            if not rows: return
+            row = dict(rows[0], name=user(3))
+            if time.time() - row.get("at", 0) > 600: row["version"] += " | lúc " + row["time"]     # sent late
+            if "person" not in (r.get("fields") or {}):     # no columns of its own yet -> all in "Version"
+                row["version"] = " | ".join(x for x in (
+                    row["person"], "{:,}".format(row["amount"]).replace(",", ".") + " đ",
+                    "%d hóa đơn" % row["invoices"], row["note"], "v" + row["version"]) if x)
+            try: _send(r, row)
+            except Exception: return
+            with QLOCK: _keep((_read(QUEUE) or [])[1:])      # pay() only adds at the end
 
 
 def check(app, ver, report=True):
@@ -170,6 +213,8 @@ def _watch(app, ver, every):
     """A window left open for days must still pick up a new block: read GitHub again every few minutes."""
     check(app, ver)
     while True:
+        try: flush()          # payment rows left from a time without internet
+        except Exception: pass
         time.sleep(every)
         try:
             rj = _remote()

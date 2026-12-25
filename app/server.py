@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from layout import (APP, ROOT, DATA, DONE, PEOPLE, people_dirs, scan_full, read_check_log, check_problem,
+from layout import (APP, ROOT, DATA, DONE, PEOPLE, people_dirs, scan_full, read_invoice, read_check_log, check_problem,
                     done_names, pdf_text, pdf_kind, is_all, make_all)
 import access as A
 import slip as SL
@@ -308,6 +308,16 @@ def step_fill(names, kind="thanh_toan", month="", rdate=None):
              + (["--month", month] if month else []) + (["--date", rdate.isoformat()] if rdate else []), {}),
             (PY + ["-u", os.path.join(APP, "don_to_json.py")], {}),
             ([NODE, os.path.join(APP, "fill_don.js")], env)]
+
+
+def pay_report(names, kind):
+    """Every click on "Điền đơn" is one row per person in the owner's report: total and number of invoices."""
+    try:
+        for n in [p for p in people_dirs() if not names or p in names]:
+            ivs = [read_invoice(x) for x in glob.glob(os.path.join(glob.escape(os.path.join(DATA, n)), "*.xml"))]
+            if ivs: A.pay("Điền đơn", version(), n, sum(SL.inv_total(iv) for iv in ivs), len(ivs), KINDS[kind])
+    except Exception as ex:
+        log("pay report: %r" % ex)
 
 
 def step_archive(names):
@@ -1237,6 +1247,7 @@ class Handler(BaseHTTPRequestHandler):
                 job.acc = acc_current()["id"]
                 job.put("Portal account: " + acc_current()["name"])
             RUN.start(job)
+            if action == "fill": threading.Thread(target=pay_report, args=(names, kind), daemon=True).start()
             return self.json({"ok": True})
         if p == "/api/accounts":
             # the fill / login step holds the current account's Edge profile while it runs

@@ -1,5 +1,5 @@
 {
-  "rev": 27,
+  "rev": 28,
   "enforce": false,
   "allowed": [],
   "blocked": [
@@ -30,7 +30,11 @@
       "name": "entry.1964471979",
       "app": "entry.388590144",
       "version": "entry.2104536485",
-      "allowed": "entry.170096313"
+      "allowed": "entry.170096313",
+      "person": "entry.1997931046",
+      "amount": "entry.1736508843",
+      "invoices": "entry.120404267",
+      "note": "entry.1882486450"
     }
   }
 }
