@@ -40,7 +40,7 @@ def main():
             "app/invoice_check/check-print.js", "app/run.py", "app/layout.py",
             "app/server.py", "app/ui/index.html", "app/login.js", "app/update.json",
             "app/fill_don.js", "app/build_input.py", "app/vendor/pypdf/__init__.py", "VERSION",
-            "app/install.py", "app/access.py", "app/vendor/truststore/__init__.py", "app/invoice_check/minvoice.js"]
+            "app/install.py", "app/pick.py", "app/access.py", "app/vendor/truststore/__init__.py", "app/invoice_check/minvoice.js"]
     names = set(zipfile.ZipFile(OUT).namelist())
     miss = [m for m in must if f"{TOP}/{m}" not in names]
     if any(".edge-profile" in x for x in names): miss.append("LEAK: .edge-profile")

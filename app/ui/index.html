@@ -463,8 +463,8 @@
       </div>
       <div id="groups"></div>
       <div class="dropzone" id="dz">Kéo thả thêm vào đây, hoặc
-        <button class="link" style="color:var(--fg)" onclick="pickFiles(false)">chọn file</button> /
-        <button class="link" style="color:var(--fg)" onclick="pickFiles(true)">chọn thư mục</button></div>
+        <button class="link" style="color:var(--fg)" onclick="pickFiles()">chọn file</button> /
+        <button class="link" style="color:var(--fg)" onclick="pickFolder()">chọn thư mục</button></div>
       <div class="res hide" id="ires"></div>
     </div>
     <div class="mf">
@@ -1323,7 +1323,7 @@ function drawGroups(){
     hint();
     inp.addEventListener("input", () => { g.name = inp.value; hint(); });
     combo(inp, el.querySelector(".sug"), (q, typed) => groupItems(g, q, typed), n => { g.name = n; drawGroups(); });
-    el.querySelector(".gf").onclick = () => pickFiles(false, i);
+    el.querySelector(".gf").onclick = () => pickFiles(i);
     el.querySelector(".gx").onclick = () => { GROUPS.splice(i, 1); drawGroups(); };
     box.appendChild(el);
   });
@@ -1437,7 +1437,7 @@ window.addEventListener("drop", async e => {
   } else openIntake(groupFiles(items, t ? t.dataset.person : ""));
 });
 let pickInto = null, pickFor = null;   // pickFor: "Thêm file" on a person row
-function pickFiles(dir, gi){ pickInto = gi == null ? null : gi; pickFor = null; $(dir ? "dpick" : "fpick").click(); }
+function pickFiles(gi){ pickInto = gi == null ? null : gi; pickFor = null; $("fpick").click(); }
 // what each "File khác" line is (layout.scan_full sorts every PDF that is not an invoice of an XML)
 const FILE_KIND = {totrinh: "tờ trình nguồn", stray: "giống hóa đơn nhưng không khớp XML nào",
                    misplaced: "kết quả kiểm tra để sai chỗ", other: "app bỏ qua (không phải XML/PDF)"};
@@ -1460,16 +1460,51 @@ async function removePerson(name){
   if(r.error){ say(r.error); return; }
   shown.delete(name); lastPeople = ""; load();
 }
+function takeItems(items){
+  if(pickFor){ const n = pickFor; pickFor = null; openIntake(groupFiles(items, n)); }
+  else if(pickInto != null && GROUPS[pickInto]) mergeGroups(groupFiles(items, GROUPS[pickInto].name || "_"), pickInto);
+  else openIntake(groupFiles(items, ""));
+  pickInto = null;
+}
 for(const id of ["fpick", "dpick"]){
   $(id).onchange = (e) => {
     const items = [...e.target.files].map(f => ({file:f, path:f.webkitRelativePath || f.name}));
     e.target.value = "";
     if(!items.length){ pickFor = null; return; }
-    if(pickFor){ const n = pickFor; pickFor = null; openIntake(groupFiles(items, n)); }
-    else if(pickInto != null && GROUPS[pickInto]) mergeGroups(groupFiles(items, GROUPS[pickInto].name || "_"), pickInto);
-    else openIntake(groupFiles(items, ""));
-    pickInto = null;
+    takeItems(items);
   };
+}
+// a folder is picked in Windows' own window, opened by the tool: through the page Edge asks
+// "Upload N files to this site?" every time. The page's own picker stays as the way out.
+let picking = false;
+async function pickFolder(){
+  if(picking) return;
+  picking = true; pickInto = null; pickFor = null;
+  try{
+    const r = await api("/api/pick-folder", {});
+    if(r.fallback){ $("dpick").click(); return; }
+    if(r.error){ $("iprog").textContent = r.error; return; }
+    if(!r.files.length) return;                        // closed without picking
+    $("iprog").textContent = "Đang đọc " + r.files.length + " file";
+    const items = new Array(r.files.length), lost = [];
+    let next = 0;
+    const work = async () => {
+      while(next < r.files.length){
+        const i = next++, path = r.files[i], name = path.split("/").pop();
+        let part = [];                                 // other kinds of files are only counted, not read
+        if(OK_EXT.test(name)){
+          const resp = await fetch("/api/picked?i=" + i, {headers:{"X-Token":T}}).catch(() => null);
+          if(!resp || !resp.ok){ lost.push(name); continue; }
+          part = [await resp.blob()];
+        }
+        items[i] = {file: new File(part, name), path};
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
+    const got = items.filter(Boolean);
+    if(got.length) takeItems(got);
+    $("iprog").textContent = lost.length ? "Không đọc được: " + lost.join(", ") : "";
+  } finally { picking = false; }
 }
 
 /* ---------- people list (people.xlsx) ---------- */

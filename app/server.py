@@ -12,6 +12,7 @@ from layout import (APP, ROOT, DATA, DONE, PEOPLE, people_dirs, scan_full, read_
                     done_names, pdf_text, pdf_kind, is_all, make_all)
 import access as A
 import slip as SL
+import pick
 
 # a locked PC still gets the page, its lock screen, the update and the close buttons; every other API says 409
 FREE_GET  = {"/api/state", "/api/access", "/api/job", "/api/update/check"}
@@ -1105,6 +1106,12 @@ class Handler(BaseHTTPRequestHandler):
             names, listed = known_names()
             return self.json({"names": names, "listed": sorted(listed),
                               "bank": {fold(n): m for n, m in (_NAMES["bank"] or {}).items() if m}})
+        if p == "/api/picked":
+            if not self.ok_token(q): return self.json({"error": "token"}, 403)
+            try:
+                with open(PICKED[int(q.get("i", [""])[0])][0], "rb") as f: data = f.read()
+            except (ValueError, IndexError, OSError) as ex: return self.json({"error": str(ex)}, 410)
+            return self._send(200, data, "application/octet-stream")
         if p == "/api/slips":
             if not self.ok_token(q): return self.json({"error": "token"}, 403)
             names = [n for n in q.get("n", []) if n in people_dirs()] or people_dirs()
@@ -1178,6 +1185,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as ex:
                     log("slip %s: %r" % (n, ex)); out.append({"name": n, "bad": [], "error": str(ex)})
             return self.json({"results": out})
+        if p == "/api/pick-folder":
+            return self.json(pick_folder())
         if p == "/api/mkdir":
             return self.json(make_dirs(d.get("names") or []))
         if p == "/api/remove":
@@ -1310,6 +1319,26 @@ def app_windows(title=NAME):
         return True
     u32.EnumWindows(proto(cb), 0)
     return hits
+
+
+PICKED = []                            # files of the last folder picked: [(full path, path shown)]
+def pick_folder():
+    """"chọn thư mục": Windows' own window, on top of the app window. The page then reads the files one by one."""
+    if not pick.LOCK.acquire(blocking=False): return {"error": "Cửa sổ chọn thư mục đang mở."}
+    try:
+        u32 = ctypes.windll.user32; u32.GetForegroundWindow.restype = ctypes.c_void_p
+        wins, front = app_windows(), u32.GetForegroundWindow()
+        folder = pick.ask_folder(front if front in wins else next(iter(wins), 0))
+        if not folder: return {"files": []}
+        lst = pick.files_of(folder)
+    except Exception as ex:
+        log("pick folder: %r" % ex); return {"fallback": True}
+    finally:
+        pick.LOCK.release()
+    if lst is None: return {"error": "Thư mục có quá nhiều file (hơn %d). Chọn đúng thư mục hồ sơ." % pick.MAX_FILES}
+    if not lst: return {"error": "Thư mục không có file nào."}
+    PICKED[:] = lst
+    return {"files": [p for _, p in lst]}
 
 
 def edge_windows():
