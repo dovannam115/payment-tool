@@ -1,10 +1,8 @@
 {
-  "rev": 28,
+  "rev": 29,
   "enforce": false,
   "allowed": [],
-  "blocked": [
-    "a23961e48b4f3006db014877e8a4e01c7804481af85f7e0e9c64f572deec211b"
-  ],
+  "blocked": [],
   "tags": {
     "11babda4e7dce230d1cda916872ea88c7b52b9c3198a662fda0883d2af6a28d3": "hosting: pvi-connect - server KVM VPS 02",
     "ebdd55eb6c6b3fba3d3ead18f18ed39db7752846d1bd39ac56be41040ee33e9f": "hosting: pvi-connect - server KVM VPS 02",
