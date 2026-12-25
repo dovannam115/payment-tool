@@ -1341,39 +1341,69 @@ async function saveIntake(){
   const files = [];
   todo.forEach(g => g.files.forEach(f => { if(OK_EXT.test(f.file.name)) files.push({g, ...f}); }));
   let n = 0, saved = 0;
-  const notes = [], errs = [], who = new Set(), made = [];
+  const notes = [], errs = [], infos = [], who = new Set(), made = [];
+  const old = new Map();                               // person -> what was left out because it is in done\
   if(bare.length){
     const r = await api("/api/mkdir", {names: bare.map(g => g.name.trim())});
     (r.made || []).forEach(x => made.push(x));
     (r.bad || []).forEach(x => errs.push("Tên người không hợp lệ: " + x));
   }
-  for(const f of files){
-    $("iprog").textContent = "Đang lưu " + (++n) + "/" + files.length;
+  const send = async (f, again) => {
     let r;
     try{
       const q = "name=" + encodeURIComponent(f.g.name.trim()) + "&file=" + encodeURIComponent(f.file.name) +
-                "&sub=" + f.sub + "&t=" + encodeURIComponent(T);
+                "&sub=" + f.sub + (again ? "&again=1" : "") + "&t=" + encodeURIComponent(T);
       const resp = await fetch("/api/upload?" + q, {method:"POST", headers:{"X-Token":T}, body:f.file});
       r = await resp.json();
     }catch(e){ r = {error: "Không đọc được file " + f.file.name}; }
-    if(r.error){ errs.push(r.error); continue; }
+    if(r.error){ errs.push(r.error); return; }
     who.add(r.person);
     for(const x of r.files || []){
       if(x.saved) saved++;
-      if(x.note) notes.push((x.saved ? x.saved.split("/").pop() : x.skipped) + ": " + x.note);
+      if(x.sent){
+        if(!old.has(r.person)) old.set(r.person, {files:new Set(), names:new Set()});
+        old.get(r.person).files.add(f); old.get(r.person).names.add(x.skipped);
+      } else if(x.note && !(again && x.skipped))       // again: the rest of a ZIP is already saved, no news
+        notes.push((x.saved ? x.saved.split("/").pop() : x.skipped) + ": " + x.note);
     }
-  }
-  if(who.size){
-    const t = await api("/api/tidy", {names:[...who]});
+  };
+  const tidy = async (names) => {
+    const t = await api("/api/tidy", {names});
     notes.push(...(t.notes || []));
+  };
+  const oldCount = (o) => { const x = [...o.names].filter(s => /\.xml$/i.test(s)).length; return x ? x + " hóa đơn" : o.names.size + " file"; };
+  const sendAnyway = async (person) => {
+    const o = old.get(person); old.delete(person);
+    const bad = errs.length;
+    for(const f of o.files) await send(f, true);
+    await tidy([person]);
+    if(errs.length === bad) infos.push(person + ": đã tải lên lại " + oldCount(o));
+  };
+  for(const f of files){
+    $("iprog").textContent = "Đang lưu " + (++n) + "/" + files.length;
+    await send(f, false);
   }
+  if(who.size) await tidy([...who]);
   saving = false; $("b-icancel").disabled = false;
   $("b-isave").classList.add("hide"); $("b-icancel").textContent = "Đóng";
-  $("iprog").textContent = [files.length ? "Đã lưu " + saved + " file cho " + who.size + " người" : "",
-                            made.length ? "Đã tạo thư mục: " + made.join(", ") : ""].filter(Boolean).join(". ") + ".";
-  $("ires").innerHTML = errs.map(e => '<div class="e">' + esc(e) + '</div>').join("") +
-                        notes.map(e => '<div class="w">' + esc(e) + '</div>').join("");
-  $("ires").classList.toggle("hide", !errs.length && !notes.length);
+  const drawRes = () => {
+    $("iprog").textContent = [!saved && old.size ? "Chưa lưu file nào" : files.length ? "Đã lưu " + saved + " file cho " + who.size + " người" : "",
+                              made.length ? "Đã tạo thư mục: " + made.join(", ") : ""].filter(Boolean).join(". ") + ".";
+    $("ires").innerHTML = errs.map(e => '<div class="e">' + esc(e) + '</div>').join("") +
+                          infos.map(e => '<div>' + esc(e) + '</div>').join("") +
+                          [...old].map(([p, o]) => '<div class="w">' + esc(p + ": " + oldCount(o) + " đã Hoàn tất trước đây, chưa tải lên") +
+                            ' <button class="btn sm" style="margin-left:6px" data-again="' + att(p) + '">Vẫn tải lên</button></div>').join("") +
+                          notes.map(e => '<div class="w">' + esc(e) + '</div>').join("");
+    $("ires").classList.toggle("hide", !$("ires").innerHTML);
+    $("ires").querySelectorAll("[data-again]").forEach(b => b.onclick = async () => {
+      if(saving) return;
+      saving = true; $("b-icancel").disabled = true; b.disabled = true;
+      await sendAnyway(b.dataset.again);
+      saving = false; $("b-icancel").disabled = false;
+      drawRes(); lastPeople = ""; load();
+    });
+  };
+  drawRes();
   $("groups").innerHTML = "";
   // open the invoice list of these people so their file warnings are in view
   who.forEach(n => shown.add(n));

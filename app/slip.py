@@ -278,17 +278,27 @@ def key(s): return " ".join(str(s or "").split()).casefold()
 
 
 def records(skip):
-    """(person, dept, month, customer, finished) of every saved slip outside the people in skip."""
-    out = []
+    """(person, dept, month, customer, finished) of every saved slip outside the people in skip.
+    A request made again counts once: a finished slip whose invoice is back in data\\, or was finished again
+    later, no longer holds its customer."""
+    out, seen = [], set()
+    for p in people_dirs():
+        seen |= {(p, f.lower()) for f in os.listdir(os.path.join(DATA, p)) if f.lower().endswith(".xml")}
     srcs = [(p, os.path.join(folder(p), "input.json"), False) for p in people_dirs() if p not in skip]
     srcs += [(os.path.basename(os.path.dirname(os.path.dirname(f))), f, True)
-             for f in glob.glob(os.path.join(DONE, "*", "*", "to_trinh", "input*.json"))]
+             for f in sorted(glob.glob(os.path.join(DONE, "*", "*", "to_trinh", "input*.json")),
+                             key=os.path.getmtime, reverse=True)]
     for person, f, fin in srcs:
         try:
             with open(f, encoding="utf-8") as fh: d = json.load(fh)
         except Exception: continue
         dept = fix_dept(d.get("dept"))
-        for r in d.get("rows") or []:
+        rows = d.get("rows") or []
+        if fin:
+            ids = [(person, str(r.get("xml") or "").lower()) for r in rows]
+            rows = [r for r, i in zip(rows, ids) if i not in seen]
+            seen |= {i for i in ids if i[1]}
+        for r in rows:
             if str(r.get("kh") or "").strip() and month_of(r):
                 out.append((person, dept, month_of(r), r["kh"].strip(), fin))
     return out

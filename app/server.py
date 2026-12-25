@@ -561,8 +561,9 @@ def zip_name(info):
     return unicodedata.normalize("NFC", n)
 
 
-def save_one(person, fname, data, sub=""):
-    """Write one XML/PDF into data\\<person>\\ (or its check\\). Returns {saved|skipped, note}."""
+def save_one(person, fname, data, sub="", again=False):
+    """Write one XML/PDF into data\\<person>\\ (or its check\\). Returns {saved|skipped, note}.
+    again = take it although it is in done\\ (a request that was wrong is made again)."""
     pdir = os.path.join(DATA, person)
     base = os.path.basename(unicodedata.normalize("NFC", fname).replace("\\", "/"))
     ext = os.path.splitext(base)[1].lower()
@@ -571,10 +572,11 @@ def save_one(person, fname, data, sub=""):
     if is_all(base): return {"skipped": base, "note": "file ghép để in, tool tự tạo lại khi Kiểm tra"}
     # an invoice (XML, invoice PDF, check result) already in done\ was sent before -> skip it;
     # a tờ trình is reused batch after batch, so it is always taken
-    done = base.lower() in done_names(person)
-    SENT = {"skipped": base, "note": "đã nộp trước đây (có trong hồ sơ đã hoàn tất)"}
+    done = not again and base.lower() in done_names(person)
+    SENT = {"skipped": base, "sent": True, "note": "đã có trong hồ sơ Hoàn tất"}
     if done and (ext == ".xml" or sub == "check"): return SENT
     tdir = os.path.join(pdir, "check") if sub == "check" else pdir
+    first = not os.path.isdir(pdir)
     os.makedirs(tdir, exist_ok=True)
     target, note = os.path.join(tdir, base), ""
     if os.path.exists(target):
@@ -586,7 +588,11 @@ def save_one(person, fname, data, sub=""):
     with open(target, "wb") as fh: fh.write(data)
     kind = pdf_kind(pdf_text(target)) if ext == ".pdf" else ""
     if done and kind in ("invoice", "check"):
-        os.remove(target); return SENT
+        os.remove(target)
+        try:
+            if first: os.rmdir(pdir)  # nothing taken: no empty person in the table
+        except OSError: pass
+        return SENT
     # a check result dropped together with the invoices goes to check\ by itself
     if ext == ".pdf" and sub != "check" and kind == "check":
         cdir = os.path.join(pdir, "check"); os.makedirs(cdir, exist_ok=True)
@@ -744,12 +750,12 @@ def people_write(rows):
     return {"ok": True, "count": len(clean)}
 
 
-def intake(raw_name, fname, data, sub=""):
+def intake(raw_name, fname, data, sub="", again=False):
     person = clean_name(raw_name)
     if not person: return {"error": "Tên người không hợp lệ: %s" % (raw_name or "(trống)")}
     if sub not in ("", "check"): sub = ""
     if os.path.splitext(fname)[1].lower() != ".zip":
-        r = save_one(person, fname, data, sub); r["person"] = person
+        r = save_one(person, fname, data, sub, again); r["person"] = person
         return {"person": person, "files": [r]}
     out = {"person": person, "files": []}
     try:
@@ -759,7 +765,7 @@ def intake(raw_name, fname, data, sub=""):
                 parts = zip_name(info).replace("\\", "/").split("/")
                 if os.path.splitext(parts[-1])[1].lower() not in (".xml", ".pdf"): continue
                 inner = "check" if len(parts) > 1 and parts[-2].lower() == "check" else sub
-                out["files"].append(save_one(person, parts[-1], z.read(info), inner))
+                out["files"].append(save_one(person, parts[-1], z.read(info), inner, again))
     except zipfile.BadZipFile:
         return {"error": "File zip hỏng: %s" % fname}
     return out
@@ -1158,7 +1164,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self.rfile.read(n) if n else b""
             if RUN.busy: return self.json({"error": "Đang chạy một bước, chờ xong rồi thêm file"}, 409)
             g = lambda k: q.get(k, [""])[0]
-            try: return self.json(intake(g("name"), g("file"), data, g("sub")))
+            try: return self.json(intake(g("name"), g("file"), data, g("sub"), g("again") == "1"))
             except Exception as ex:
                 log("upload: %r" % ex); return self.json({"error": str(ex)}, 500)
         d = self.body()

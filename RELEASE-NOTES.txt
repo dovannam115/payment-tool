@@ -1,5 +1,9 @@
 Payment Tool - release notes
 
+3.6 (2026-12-25)
+- Invoices already in done (Hoàn tất) that are dropped again: one line per person with a button "Vẫn tải lên", to make a wrong request again. Before, every file was refused with its own warning and there was no way to take it.
+- Tờ trình: a slip made again no longer keeps its old customer busy for the other people of the department.
+
 3.5 (2026-12-25)
 - Thêm hồ sơ: a dropped folder no longer puts its own name in the name box. When the folder name holds the full name of a person in the list, that person is picked; if not, one click on the box shows everyone and typing filters, nothing to delete first. The search box on top also names the folder that waits for a person. A new person: "Dùng tên thư mục này".
 - Two folders with unknown names stay two separate people.

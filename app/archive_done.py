@@ -16,6 +16,9 @@ def move(person, month):
         tdir=os.path.join(dst, os.path.relpath(root,src)); os.makedirs(tdir, exist_ok=True)
         for f in files:
             t=os.path.join(tdir,f)
+            # a request made again: the same file is already there, one copy is enough
+            if os.path.exists(t) and open(t,"rb").read()==open(os.path.join(root,f),"rb").read():
+                os.remove(os.path.join(root,f)); continue
             if os.path.exists(t):
                 b,e=os.path.splitext(f); k=2
                 while os.path.exists(os.path.join(tdir,f"{b}_{k}{e}")): k+=1
