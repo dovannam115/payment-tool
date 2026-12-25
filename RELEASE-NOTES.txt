@@ -1,5 +1,10 @@
 Payment Tool - release notes
 
+3.5 (2026-12-25)
+- Thêm hồ sơ: a dropped folder no longer puts its own name in the name box. When the folder name holds the full name of a person in the list, that person is picked; if not, one click on the box shows everyone and typing filters, nothing to delete first. The search box on top also names the folder that waits for a person. A new person: "Dùng tên thư mục này".
+- Two folders with unknown names stay two separate people.
+- A person with no account number (or no bank) is marked "Chưa có số TK" when picked and in the table; a click opens that person in Cấu hình, tab Người. "Điền đơn" asks first when somebody still has none (not for Hoàn ứng).
+
 3.4.15 (2026-12-25)
 - Install.bat: installing over an old copy whose files are marked Read-only no longer stops with Permission denied. The mark is cleared on every file it replaces, and a zip unpacked as Read-only no longer passes it on to the installed copy.
 

@@ -225,6 +225,7 @@
   .sug div{padding:7px 10px; border-radius:7px; cursor:pointer; display:flex; justify-content:space-between; gap:10px}
   .sug div span{color:var(--dim); font-size:12px; white-space:nowrap}
   .sug div.on, .sug div:hover{background:var(--hover)}
+  .grp .sug{flex-basis:100%; margin-top:0; max-height:230px}
   .ptab td{padding:4px 6px}
   .ptab input{width:100%; background:transparent; border:1px solid transparent; color:var(--fg);
               border-radius:7px; padding:6px 8px; font:inherit; font-size:13px}
@@ -507,7 +508,6 @@
 <datalist id="prodDL"></datalist>
 <input type="file" id="fpick" multiple accept=".xml,.pdf,.zip" class="hide">
 <input type="file" id="dpick" webkitdirectory class="hide">
-<datalist id="namesDL"></datalist>
 
 <script>
 const T = new URLSearchParams(location.search).get("t") || "";
@@ -560,7 +560,7 @@ function go(v){
   document.querySelectorAll("#cfgTabs button").forEach(b => b.classList.toggle("on", b.dataset.k === v));
   for(const k of ["work","ppl","lst","guide","upd"]) $("v-"+k).classList.toggle("hide", k !== (LKIND[v] ? "lst" : v));
   LK = "";
-  if(v === "ppl") loadPpl();
+  if(v === "ppl") PPLREADY = loadPpl();
   if(LKIND[v]) loadLst(v);
   $("title").textContent = cfg ? "Cấu hình" : TITLES[v];
   // an iframe with an empty src reports the page URL, so track it with a flag instead
@@ -598,6 +598,7 @@ function drawPeople(){
     const d = e.target.closest("[data-folder]"); if(d) return open_("person", d.dataset.folder);
     const a = e.target.closest("[data-add]");    if(a){ pickFor = a.dataset.add; return $("fpick").click(); }
     const x = e.target.closest("[data-del]");    if(x) return removePerson(x.dataset.del);
+    const k = e.target.closest("[data-bank]");   if(k) return addBank(k.dataset.bank);
   };
   const ppl = ST.people || [];
   $("noppl").classList.toggle("hide", ppl.length > 0);
@@ -610,6 +611,9 @@ function drawPeople(){
     if((p.warnings || []).length)
       pill += ' <span class="pill wait" data-t="' + i + '" data-name="' + att(p.name) + '" style="cursor:pointer">' +
               p.warnings.length + ' lưu ý file</span>';
+    if(p.bank)
+      pill += ' <span class="pill wait" data-bank="' + att(p.name) + '" style="cursor:pointer" title="Bấm để thêm ở Cấu hình, tab Người">' +
+              (p.bank === "nh" ? 'Chưa có ngân hàng' : 'Chưa có số TK') + '</span>';
     const tr = document.createElement("tr");
     tr.dataset.person = p.name;
     tr.innerHTML =
@@ -740,6 +744,11 @@ async function run(action, extra){
     if(warn.length && !confirm("Còn lưu ý về file:\n\n" +
         warn.map(p => p.name + ":\n  - " + p.warnings.join("\n  - ")).join("\n\n") +
         "\n\nVẫn điền đơn?")) return;
+    // Hoàn ứng has no bank transfer, so no account number is needed there
+    const nobank = $("kind").value === "hoan_ung" ? [] : scope.filter(p => p.bank && p.invoices);
+    if(nobank.length && !confirm("Thiếu số tài khoản hoặc ngân hàng:\n\n" +
+        nobank.map(p => p.name + ": " + NOBANK[p.bank]).join("\n") +
+        "\n\nBấm Hủy rồi thêm ở mục Cấu hình, tab Người.\nBấm OK để vẫn điền đơn và tự chọn người thụ hưởng trên cổng.")) return;
     const late = lateInvoices(scope);
     if(late.length && !confirm("Ngày đề nghị " + dmy($("rdate").value) + " sớm hơn ngày hóa đơn:\n\n" +
         late.join("\n") + "\n\nVẫn điền đơn với ngày này?")) return;
@@ -1095,17 +1104,30 @@ $("cpick").onchange = async () => {
 };
 
 /* ---------- intake: drop folders/files on the window -> data\<Họ tên>\ ---------- */
-// A group = one person: {name, files:[{file, sub}]}. sub "check" keeps files of a check\ subfolder there.
+// A group = one person: {name, folder, files:[{file, sub}]}. sub "check" keeps files of a check\ subfolder there;
+// folder = the folder the files came from: it only helps to find the person, it is never the name by itself.
 const OK_EXT = /\.(xml|pdf|zip)$/i;
-let GROUPS = [], NAMES = {names:[], listed:new Set(), dirs:new Set()}, saving = false;
+let GROUPS = [], NAMES = {names:[], listed:new Set(), dirs:new Set(), bank:{}}, saving = false;
 const fold = (s) => String(s || "").replace(/[đĐ]/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "")
                                   .toLowerCase().replace(/\s+/g, " ").trim();
 
 async function loadNames(){
   const r = await api("/api/names");
   if(r.error) return;
-  NAMES = {names:r.names, listed:new Set(r.listed), dirs:new Set((ST.people || []).map(p => fold(p.name)))};
-  $("namesDL").innerHTML = r.names.map(n => '<option value="' + att(n) + '">').join("");
+  NAMES = {names:[...r.names].sort((a, b) => a.localeCompare(b, "vi")), listed:new Set(r.listed),
+           dirs:new Set((ST.people || []).map(p => fold(p.name))), bank:r.bank || {}};
+}
+// "HD_ĐỗVănNam-T12" -> " hd do van nam t12 "
+const words = (s) => " " + fold(String(s || "").normalize("NFC").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"))
+                             .replace(/[^a-z0-9]+/g, " ").trim() + " ";
+// the person a folder belongs to: same name, or the full name of one listed person inside the folder name; else ""
+function personOf(folder){
+  const same = NAMES.names.find(n => fold(n) === fold(folder));
+  if(same) return same;
+  const k = words(folder);
+  const hit = NAMES.names.filter(n => NAMES.listed.has(fold(n)) && n.includes(" ") && k.includes(words(n)))
+                         .sort((a, b) => b.length - a.length);
+  return hit.length && hit.every(n => words(hit[0]).includes(words(n))) ? hit[0] : "";
 }
 
 // [{file, path}] with path "Folder/sub/x.pdf" (dropped or picked folders) or "x.pdf" (loose files)
@@ -1118,17 +1140,17 @@ function groupFiles(items, target){
     tops.get(parts[0]).push(it);
   }
   const out = [];
-  const add = (name, list, depth) => {
+  const add = (folder, list, depth) => {
     const files = list.map(it => {
       const ps = it.path.split("/");
       return {file:it.file, sub: ps.length > depth + 1 && ps[ps.length - 2].toLowerCase() === "check" ? "check" : ""};
     });
-    out.push({name, files});
+    out.push({name: target || "", folder, files});
   };
   for(const [top, list] of tops){
     // files right inside the folder -> the folder is one person; otherwise each subfolder is a person
     const direct = list.filter(it => it.path.split("/").length === 2 && OK_EXT.test(it.file.name));
-    if(direct.length || target){ add(target || top, list, 1); continue; }
+    if(direct.length || target){ add(top, list, 1); continue; }
     const subs = new Map();
     for(const it of list){
       const s = it.path.split("/")[1];
@@ -1138,16 +1160,22 @@ function groupFiles(items, target){
     }
     for(const [s, l] of subs) add(s, l.map(it => ({file:it.file, path:it.path.split("/").slice(1).join("/")})), 1);
   }
-  if(loose.length) out.unshift({name: target || "", files: loose.map(it => ({file:it.file, sub:""}))});
+  if(loose.length) out.unshift({name: target || "", folder: "", files: loose.map(it => ({file:it.file, sub:""}))});
   return out;
 }
 
 function mergeGroups(gs, into){
   for(const g of gs){
     // dropped on a group card -> into that group, whatever the folder was called
-    const same = (into != null && GROUPS[into]) ||
-                 GROUPS.find(x => x.name && fold(x.name) === fold(g.name)) ||
-                 (!g.name && GROUPS.find(x => !x.name));
+    const card = into != null && GROUPS[into];
+    if(card){
+      card.files.push(...g.files);
+      if(!card.name.trim() && g.folder){ card.folder = card.folder || g.folder; card.name = personOf(g.folder); }
+      continue;
+    }
+    if(!g.name && g.folder) g.name = personOf(g.folder);
+    // no name yet: only files of the same folder go together, two unknown folders can be two people
+    const same = GROUPS.find(x => g.name ? fold(x.name) === fold(g.name) : !x.name.trim() && x.folder === g.folder);
     if(same) same.files.push(...g.files); else GROUPS.push(g);
   }
   drawGroups();
@@ -1173,8 +1201,7 @@ function closeIntake(){
   load();
 }
 
-/* name search: type a few letters, arrows + Enter (or click) adds that person as a group */
-let SUG = [], sugAt = 0;
+/* name search: type a few letters, arrows + Enter (or click) picks a person */
 function sugFind(q){
   const f = fold(q);
   if(!f) return [];
@@ -1188,46 +1215,83 @@ function sugFind(q){
     return {n, score};
   }).filter(x => x.score < 9).sort((a, b) => a.score - b.score || a.n.localeCompare(b.n, "vi")).slice(0, 8).map(x => x.n);
 }
-function drawSug(){
-  const q = $("who").value.trim(), box = $("sug");
-  SUG = sugFind(q);
-  const exact = SUG.some(n => fold(n) === fold(q));
-  const items = SUG.map(n => ({n, tag: NAMES.dirs.has(fold(n)) ? "đã có thư mục" : ""}));
-  if(q && !exact) items.push({n: q, tag: "tên mới", isNew: true});
-  if(!items.length){ box.classList.add("hide"); return; }
-  sugAt = Math.min(sugAt, items.length - 1);
-  box.innerHTML = items.map((x, i) =>
-    '<div data-i="' + i + '" class="' + (i === sugAt ? "on" : "") + '">' + esc(x.isNew ? 'Thêm "' + x.n + '"' : x.n) +
-    (x.tag ? '<span>' + x.tag + '</span>' : '') + '</div>').join("");
-  box._items = items;
-  box.classList.remove("hide");
+const NOBANK = {stk: "chưa có số tài khoản", nh: "chưa có ngân hàng"};
+const sugItem = (n) => ({n, tag: [NAMES.dirs.has(fold(n)) ? "đã có thư mục" : "", NOBANK[NAMES.bank[fold(n)]] || ""].filter(Boolean).join(", ")});
+function sugItems(q){
+  const hit = sugFind(q), out = hit.map(sugItem);
+  if(q && !hit.some(n => fold(n) === fold(q))) out.push({n: q, tag: "tên mới", isNew: true});
+  return out;
 }
-function pickName(i){
-  const it = ($("sug")._items || [])[i];
-  if(!it) return;
-  if(!GROUPS.some(g => fold(g.name) === fold(it.n))) GROUPS.unshift({name: it.n, files: []});
-  $("who").value = ""; $("sug").classList.add("hide"); sugAt = 0;
+// one search box with its list. items(text, typed) -> [{n, tag, isNew}]; typed = false until a key changes the text
+function combo(inp, box, items, pick){
+  let list = [], at = 0, typed = false;
+  const hide = () => box.classList.add("hide");
+  const draw = () => {
+    list = items(inp.value.trim(), typed);
+    if(!list.length) return hide();
+    at = Math.min(at, list.length - 1);
+    box.innerHTML = list.map((x, i) =>
+      '<div data-i="' + i + '" class="' + (i === at ? "on" : "") + '">' + esc(x.isNew ? 'Thêm "' + x.n + '"' : x.n) +
+      (x.tag ? '<span>' + esc(x.tag) + '</span>' : '') + '</div>').join("");
+    box.classList.remove("hide");
+    const on = box.children[at];                       // keep the marked line in view, inside the list only
+    if(!on) box.scrollTop = 0; else
+    if(on.offsetTop < box.scrollTop + box.offsetTop) box.scrollTop = on.offsetTop - box.offsetTop;
+    else if(on.offsetTop + on.offsetHeight > box.scrollTop + box.offsetTop + box.clientHeight)
+      box.scrollTop = on.offsetTop + on.offsetHeight - box.offsetTop - box.clientHeight;
+  };
+  const take = (i) => { const it = list[i]; if(!it) return; hide(); typed = false; at = 0; pick(it.n); };
+  // untouched: the line marked is the name already there (none when it is not in the list), so Enter keeps it
+  const open = () => {
+    const v = inp.value.trim();
+    if(!typed) at = v ? items(v, typed).findIndex(x => fold(x.n) === fold(v)) : 0;
+    draw();
+  };
+  inp.addEventListener("focus", () => { typed = false; open(); });
+  // first click: the text already there is marked, so typing replaces it at once. On mousedown, not click:
+  // the list opening moves the window under the mouse and the click event would miss the box
+  inp.addEventListener("mousedown", e => {
+    if(document.activeElement !== inp){ e.preventDefault(); inp.focus(); inp.select(); }
+    else if(box.classList.contains("hide")) open();
+  });
+  inp.addEventListener("input", () => { typed = true; at = 0; draw(); });
+  inp.addEventListener("keydown", e => {
+    const n = list.length, shut = box.classList.contains("hide");
+    if(e.key === "ArrowDown"){ e.preventDefault(); if(shut) open(); else if(n){ at = (at + 1) % n; draw(); } }
+    else if(e.key === "ArrowUp"){ e.preventDefault(); if(!shut && n){ at = (at - 1 + n) % n; draw(); } }
+    else if(e.key === "Enter"){ e.preventDefault(); if(!shut) take(at); }
+    else if(e.key === "Escape") hide();
+  });
+  box.addEventListener("mousedown", e => { const d = e.target.closest("[data-i]"); e.preventDefault(); if(d) take(+d.dataset.i); });
+  inp.addEventListener("blur", () => setTimeout(hide, 120));
+}
+// the search on top: names the files that wait for a person first, else adds a new line for the person
+function pickName(n){
+  const wait = GROUPS.find(g => !g.name.trim() && g.files.length);
+  if(wait) wait.name = n;
+  else if(!GROUPS.some(g => fold(g.name) === fold(n))) GROUPS.unshift({name: n, folder: "", files: []});
+  $("who").value = "";
   drawGroups(); $("who").focus();
 }
-$("who").addEventListener("input", () => { sugAt = 0; drawSug(); });
-$("who").addEventListener("keydown", e => {
-  const n = ($("sug")._items || []).length;
-  if(e.key === "ArrowDown"){ e.preventDefault(); if(n){ sugAt = (sugAt + 1) % n; drawSug(); } }
-  else if(e.key === "ArrowUp"){ e.preventDefault(); if(n){ sugAt = (sugAt - 1 + n) % n; drawSug(); } }
-  else if(e.key === "Enter"){ e.preventDefault(); if(!$("sug").classList.contains("hide")) pickName(sugAt); }
-  else if(e.key === "Escape"){ $("sug").classList.add("hide"); }
-});
-$("sug").addEventListener("mousedown", e => { const d = e.target.closest("[data-i]"); if(d){ e.preventDefault(); pickName(+d.dataset.i); } });
-$("who").addEventListener("blur", () => setTimeout(() => $("sug").classList.add("hide"), 120));
+combo($("who"), $("sug"), q => sugItems(q), pickName);
 
 function nameHint(n){
   const f = fold(n);
-  if(!f) return ["Nhập họ tên người đề nghị", true];
+  if(!f) return ["Chọn tên người đề nghị", true];
   const known = NAMES.names.find(k => fold(k) === f);
-  if(known && known !== n.trim()) return ["Sẽ lưu thành: " + known, false];
-  if(NAMES.dirs.has(f)) return ["Đã có thư mục trong đợt này, file được thêm vào", false];
-  if(NAMES.listed.has(f)) return ["Có trong danh sách người", false];
-  return ["Tên mới, chưa có trong danh sách. Kiểm tra đúng tên trên cổng", true];
+  if(!known) return ["Tên mới, chưa có trong danh sách. Kiểm tra đúng tên trên cổng, rồi thêm người này và số tài khoản ở mục Cấu hình, tab Người", true];
+  const miss = NAMES.listed.has(f) ? NAMES.bank[f] : "stk";
+  const out = [known !== n.trim() ? "Sẽ lưu thành: " + known
+             : NAMES.dirs.has(f) ? "Đã có thư mục trong đợt này, file được thêm vào" : "Có trong danh sách người"];
+  if(miss) out.push("Người này " + NOBANK[miss] + ", thêm ở mục Cấu hình, tab Người");
+  return [out.join(". "), !!miss];
+}
+// every person for an untouched box, the ones sharing words with the folder name first ("HD Nam T12" -> ... Nam)
+function groupItems(g, q, typed){
+  if(typed && q) return sugItems(q);
+  const w = words(g.folder).trim().split(" ").filter(x => x.length > 1);
+  const pts = (n) => { const p = words(n).trim().split(" "); return w.filter(x => p.includes(x)).length; };
+  return NAMES.names.map(n => ({n, s: pts(n)})).sort((a, b) => b.s - a.s).map(x => sugItem(x.n));
 }
 
 function drawGroups(){
@@ -1237,17 +1301,28 @@ function drawGroups(){
     g.files.forEach(f => { const m = f.file.name.match(OK_EXT); cnt[m ? m[1].toLowerCase() : "other"]++; });
     const meta = [cnt.xml && cnt.xml + " XML", cnt.pdf && cnt.pdf + " PDF", cnt.zip && cnt.zip + " ZIP",
                   cnt.other && cnt.other + " file khác (bỏ qua)"].filter(Boolean).join(", ");
-    const [hint, warn] = nameHint(g.name);
     const el = document.createElement("div");
     el.className = "grp"; el.dataset.g = i;
-    el.innerHTML = '<input class="inp" list="namesDL" placeholder="Họ tên người đề nghị" value="' + att(g.name) + '">' +
+    el.innerHTML = '<input class="inp" placeholder="Bấm để chọn tên người" autocomplete="off" value="' + att(g.name) + '">' +
       '<span class="meta">' + esc(meta || "chưa có file") + '</span>' +
       '<button class="link gf">Chọn file</button>' +
       '<button class="link gx">Bỏ</button>' +
-      '<span class="nh' + (warn ? ' new' : '') + '">' + esc(hint) +
-        (g.files.length ? '' : '. Kéo file thả vào ô này, hoặc Lưu để chỉ tạo thư mục') + '</span>';
+      '<div class="sug hide"></div>' +
+      '<span class="nh"></span>';
     const inp = el.querySelector("input"), nh = el.querySelector(".nh");
-    inp.oninput = () => { g.name = inp.value; const [h, w] = nameHint(g.name); nh.textContent = h; nh.classList.toggle("new", w); };
+    const hint = () => {
+      const [h, w] = nameHint(g.name), from = g.folder && fold(g.folder) !== fold(g.name) ? 'Thư mục "' + g.folder + '". ' : "";
+      nh.textContent = from + h + (g.files.length ? "" : ". Kéo file thả vào ô này, hoặc Lưu để chỉ tạo thư mục");
+      nh.classList.toggle("new", w);
+      if(!g.name.trim() && g.folder){                  // someone new whose folder does carry the name
+        const b = document.createElement("button");
+        b.className = "link"; b.textContent = "Dùng tên thư mục này"; b.onclick = () => { g.name = g.folder; drawGroups(); };
+        nh.append(" ", b);
+      }
+    };
+    hint();
+    inp.addEventListener("input", () => { g.name = inp.value; hint(); });
+    combo(inp, el.querySelector(".sug"), (q, typed) => groupItems(g, q, typed), n => { g.name = n; drawGroups(); });
     el.querySelector(".gf").onclick = () => pickFiles(false, i);
     el.querySelector(".gx").onclick = () => { GROUPS.splice(i, 1); drawGroups(); };
     box.appendChild(el);
@@ -1259,7 +1334,7 @@ async function saveIntake(){
   const usable = (g) => g.files.some(f => OK_EXT.test(f.file.name));
   const todo = GROUPS.filter(usable);
   const bare = GROUPS.filter(g => !usable(g) && g.name.trim());   // name only -> just make the folder
-  if(GROUPS.some(g => !g.name.trim() && usable(g))){ $("iprog").textContent = "Còn nhóm chưa có họ tên."; return; }
+  if(GROUPS.some(g => !g.name.trim() && usable(g))){ $("iprog").textContent = "Còn hồ sơ chưa chọn tên người."; return; }
   if(!todo.length && !bare.length){ $("iprog").textContent = "Chọn người hoặc thả file vào trước."; return; }
   saving = true; $("b-isave").disabled = true; $("b-icancel").disabled = true;
   $("dz").classList.add("hide"); $("who").parentNode.classList.add("hide");
@@ -1398,7 +1473,17 @@ for(const id of ["fpick", "dpick"]){
 }
 
 /* ---------- people list (people.xlsx) ---------- */
-let PPL = [], PPL0 = "";
+let PPL = [], PPL0 = "", PPLREADY = null;
+// from "Chưa có số TK" of a person on the first page: straight to that person's line, added when not listed yet
+async function addBank(name){
+  go("ppl");
+  if(VIEW !== "ppl") return;
+  await PPLREADY;
+  if(!PPL.some(r => fold(r.ten) === fold(name))) PPL.unshift({ten:name, ma:"", ngan_hang:"", so_tk:""});
+  $("pq").value = name; drawPpl();
+  const inp = [...$("prows").querySelectorAll("input")].find(x => x.dataset.k !== "ten" && !x.value);
+  if(inp) inp.focus();
+}
 // what counts as a change: rows left blank after "Thêm" do not
 const pplKey = () => JSON.stringify(PPL.map(r => [r.ten, r.ngan_hang, r.so_tk, r.ma]).filter(r => r.some(x => String(x || "").trim())));
 const pplDirty = () => pplKey() !== PPL0;
@@ -1418,7 +1503,7 @@ function drawPpl(){
   for(const {r, i} of rows){
     const tr = document.createElement("tr");
     tr.innerHTML = ["ten", "ngan_hang", "so_tk"].map(k =>
-      '<td><input data-k="' + k + '" value="' + att(r[k]) + '"' + (k === "ten" ? ' placeholder="Họ tên"' : '') + '></td>').join("") +
+      '<td><input data-k="' + k + '" value="' + att(r[k]) + '"' + ' placeholder="' + {ten:"Họ tên", ngan_hang:"Chưa có ngân hàng", so_tk:"Chưa có số tài khoản"}[k] + '"' + '></td>').join("") +
       '<td style="text-align:right"><button class="link">Xóa</button></td>';
     tr.querySelectorAll("input").forEach(inp => inp.oninput = () => { r[inp.dataset.k] = inp.value; pplState(); });
     tr.querySelector("button").onclick = () => { PPL.splice(i, 1); drawPpl(); };

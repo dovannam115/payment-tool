@@ -486,7 +486,7 @@ def person_rows():
         rows.append({"name": name, "invoices": len(invs),
                      "pdf": sum(1 for i in invs if i["pdf"]), "checks": checks,
                      "totrinh": len(totrinh), "checked": bool(logrows),
-                     "pending_check": pending, "empty": empty,
+                     "pending_check": pending, "empty": empty, "bank": bank_missing(name),
                      "problems": problems, "warnings": sc["warnings"], "detail": detail, "files": files})
     return rows
 
@@ -498,13 +498,14 @@ def fold(s):
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).lower().split())
 
 
-_NAMES = {"sig": None, "list": []}
-def known_names():
-    """Folders already in data\\ plus names in people.xlsx (column Ten); second value = folded people.xlsx names."""
+_NAMES = {"sig": None, "list": [], "bank": {}}     # bank: name -> what is missing, None = file not readable
+def people_cache():
+    """people.xlsx, read again only when it changed: names, and who has no account number ("stk") or no
+    bank ("nh") yet. build_input needs both to fill the beneficiary by itself."""
     try: sig = os.path.getmtime(PEOPLE)
     except OSError: sig = 0
     if _NAMES["sig"] != sig:
-        lst = []
+        lst, bank = [], {}
         if sig:
             try:
                 from openpyxl import load_workbook
@@ -513,10 +514,27 @@ def known_names():
                 hdr = [str(c or "").strip() for c in next(rows, [])]
                 if "Ten" in hdr:
                     i = hdr.index("Ten")
-                    lst = [" ".join(str(r[i]).split()) for r in rows if r and len(r) > i and r[i]]
+                    def has(r, col):
+                        return col in hdr and len(r) > hdr.index(col) and bool(str(r[hdr.index(col)] or "").strip())
+                    for r in rows:
+                        if not r or len(r) <= i or not r[i]: continue
+                        n = " ".join(str(r[i]).split()); lst.append(n)
+                        bank[n] = "stk" if not has(r, "So_Tai_Khoan") else "" if has(r, "Ngan_Hang") else "nh"
             except Exception as ex:
-                log("people.xlsx: %s" % ex)
-        _NAMES.update(sig=sig, list=lst)
+                log("people.xlsx: %s" % ex); bank = None
+        _NAMES.update(sig=sig, list=lst, bank=bank)
+    return _NAMES
+
+
+def bank_missing(name):
+    """"stk", "nh" or "" for one person folder; someone not in people.xlsx has no account number either."""
+    bank = people_cache()["bank"]
+    return "" if bank is None else bank.get(name, "stk")
+
+
+def known_names():
+    """Folders already in data\\ plus names in people.xlsx (column Ten); second value = folded people.xlsx names."""
+    people_cache()
     out, seen = [], set()
     for n in people_dirs() + _NAMES["list"]:
         if fold(n) not in seen: seen.add(fold(n)); out.append(n)
@@ -1085,7 +1103,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/names":
             if not self.ok_token(q): return self.json({"error": "token"}, 403)
             names, listed = known_names()
-            return self.json({"names": names, "listed": sorted(listed)})
+            return self.json({"names": names, "listed": sorted(listed),
+                              "bank": {fold(n): m for n, m in (_NAMES["bank"] or {}).items() if m}})
         if p == "/api/slips":
             if not self.ok_token(q): return self.json({"error": "token"}, 403)
             names = [n for n in q.get("n", []) if n in people_dirs()] or people_dirs()
