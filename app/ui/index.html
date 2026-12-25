@@ -437,10 +437,6 @@
         <button class="btn hide" id="b-restart" onclick="restart()">Khởi động lại tool</button>
       </div>
     </div>
-    <div class="card hide" id="notesCard">
-      <h2>Có gì mới</h2>
-      <div class="notes" id="notes"></div>
-    </div>
     <div class="card">
       <h2>Cài từ file zip</h2>
       <p>Khi máy không vào được GitHub.</p>
@@ -1700,7 +1696,6 @@ function showUpd(u){
   if(!u) return;
   $("curVer").textContent = "v" + (u.current || ST.version || "?");
   $("b-upd").classList.add("hide");
-  $("notesCard").classList.add("hide");
   if(!u.configured){
     $("updMsg").textContent = "Kênh cập nhật chưa được cấu hình (app\\update.json chưa có repo).";
   } else if(u.error){
@@ -1713,7 +1708,6 @@ function showUpd(u){
     $("updMsg").textContent = "Đang dùng bản mới nhất (v" + u.latest + ").";
     $("updDot").classList.remove("show");
   }
-  if(u.notes){ $("notes").textContent = u.notes.trim(); $("notesCard").classList.remove("hide"); }
 }
 let restarting = false;
 async function restart(){

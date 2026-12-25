@@ -843,10 +843,8 @@ def update_check():
     else:
         try:
             latest = read_remote(c, "VERSION").strip()
-            try: notes = read_remote(c, "RELEASE-NOTES.txt")
-            except Exception: notes = ""
             out = {"configured": True, "current": cur, "latest": latest,
-                   "available": cmp_ver(latest, cur) > 0, "notes": notes[:4000], "repo": c["repo"]}
+                   "available": cmp_ver(latest, cur) > 0, "repo": c["repo"]}
         except urllib.error.HTTPError as ex:
             msg = ("chưa thấy repo %s trên GitHub" % c["repo"]) if ex.code in (403, 404) \
                   else "GitHub trả về lỗi %s" % ex.code

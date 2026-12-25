@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.8 (2026-12-25)
+- Remove the "Có gì mới" section from the Update page.
+
 3.7 (2026-12-25)
 - Minor internal fixes.
 
