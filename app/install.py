@@ -3,7 +3,7 @@
 # (so Windows search finds it and it can be pinned to the taskbar) and to the Desktop.
 # Running it again over an existing install replaces the code only: data\, done\, people.xlsx,
 # .edge-profile (portal login) and app\dump stay as they are.
-import os, sys, shutil, socket, subprocess
+import os, sys, stat, shutil, socket, subprocess
 
 SRC  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local"),
@@ -34,9 +34,20 @@ def ignore(folder, names):
     if rel == "." and os.path.exists(os.path.join(DEST, "people.xlsx")): out.add("people.xlsx")
     return out
 
+def writable(path):
+    if os.path.isfile(path) and not os.access(path, os.W_OK):
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+
+def put(src, dst):
+    """Copy one file over a Read-only old one too, and never leave the copy Read-only (Permission denied)."""
+    writable(dst)
+    shutil.copy2(src, dst)
+    writable(dst)
+    return dst
+
 def copy():
     os.makedirs(DEST, exist_ok=True)
-    shutil.copytree(SRC, DEST, ignore=ignore, dirs_exist_ok=True)
+    shutil.copytree(SRC, DEST, ignore=ignore, dirs_exist_ok=True, copy_function=put)
     for d in ("data", "done", os.path.join("app", "dump")):
         os.makedirs(os.path.join(DEST, d), exist_ok=True)
 

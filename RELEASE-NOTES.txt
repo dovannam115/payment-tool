@@ -1,5 +1,8 @@
 Payment Tool - release notes
 
+3.4.15 (2026-12-25)
+- Install.bat: installing over an old copy whose files are marked Read-only no longer stops with Permission denied. The mark is cleared on every file it replaces, and a zip unpacked as Read-only no longer passes it on to the installed copy.
+
 3.4.14 (2026-12-24)
 - Invoice check: a switch on Bước 1 picks the site, hoadon.online (default) or M-invoice (kiemtrahoadon.vn, open without a login again). The choice is remembered on each PC. Invoices already checked keep their result; tick "Kiểm tra lại cả HĐ đã có" to check them on the other site.
 
